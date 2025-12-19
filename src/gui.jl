@@ -866,10 +866,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
                     default = "Linear",
                     width = 0.6 * D[:sidebar_sub_width])
 
-    tb_hardening_pts = Textbox(fig, placeholder = "Enter number",
-                        validator = Int,
-                        width = 0.5 * D[:sidebar_sub_width],
-                        )
+    
 
     tb_extrapolation_strain = Textbox(fig, 
                         validator = Float64,
@@ -883,7 +880,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
     Lay[1, 1] = vgrid!(
             Label(fig, "Change hardening curve fitting method.", font=:italic, fontsize = 12, halign= :left),
             hgrid!(Label(fig, "Method"), fit_menu),
-            hgrid!(Label(fig, "Num Pts"), tb_hardening_pts),
+            
             hgrid!(Label(fig, "Extrapolate strain to"), tb_extrapolation_strain),
             ;
             halign = :left,
@@ -917,15 +914,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
         
     end
 
-    on(tb_hardening_pts.stored_string) do s
-        num_hardening_pts = Int(clamp(parse(Int, s), 2, Inf))
-        # SSE["export density"] = num_hardening_pts
-        D[:export_density] = num_hardening_pts
-        # #block change of modulus, only hardening resampling should be changed
-        # recompute_data!(D)
-        update_stress_plot(D)
-    end
-
+    
 
 end
 
@@ -941,8 +930,14 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
     cb_exp_hardening = Checkbox(fig, checked = true)
     cb_exp_plot = Checkbox(fig, checked = true)
 
+    tb_hardening_pts = Textbox(fig, placeholder = "Enter number",
+                        validator = Int,
+                        width = 0.5 * D[:sidebar_sub_width],
+                        )
+
     Lay[1,1] = vgrid!(
                     Label(fig, "Export controls", font=:italic, fontsize = 12, halign= :left),
+                    hgrid!(Label(fig, "Num Pts"), tb_hardening_pts),
                     hgrid!(cb_exp_true, Label(fig, "True Stress"), halign = :left),
                     hgrid!(cb_exp_hardening, Label(fig, "Hardening"),halign = :left),
                     hgrid!(cb_exp_plot, Label(fig, "Plot"), halign = :left),
@@ -961,6 +956,14 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
     end
 
+    on(tb_hardening_pts.stored_string) do s
+        num_hardening_pts = Int(clamp(parse(Int, s), 2, Inf))
+        # SSE["export density"] = num_hardening_pts
+        D[:export_density] = num_hardening_pts
+        # #block change of modulus, only hardening resampling should be changed
+        # recompute_data!(D)
+        update_stress_plot(D)
+    end
 
 
 end
