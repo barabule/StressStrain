@@ -173,24 +173,24 @@ function interpolant_label(interpolant, func; sigdigits = 3)
     catch
         # @info "Didn't work", func
         sy = round(interpolant(0); sigdigits)
-        return "σy = $sy, No parameters"
+        return "σy = $sy MPa, No parameters"
     end
     sy = round(func(0, p); sigdigits)
     if func == Swift
-        return "σy = $sy, Swift: K = $(p[1]), ϵ0 = $(p[2]), n = $(p[3])"
+        return "σy = $sy MPa, Swift: K = $(p[1]) MPa, ϵ0 = $(p[2]), n = $(p[3])"
     elseif func == Voce
-        return "σy = $sy, Voce: σ0 = $(p[1]), Rsat = $(p[2]), ζ = $(p[3])"
+        return "σy = $sy MPa, Voce: σ0 = $(p[1]) MPa, Rsat = $(p[2]) MPa, ζ = $(p[3])"
     elseif func == HockettSherby
-        return "σy = $sy, Hocket-Sherby: A = $(p[1]), B = $(p[2]), C = $(p[3]), H = $(p[4])"
+        return "σy = $sy MPa, Hocket-Sherby: A = $(p[1]) MPa, B = $(p[2]) MPa, C = $(p[3]), H = $(p[4])"
     elseif func == StoughtonYoon
-        return "σy = $sy, Stoughton Yoon: A = $(p[1]), B = $(p[2]), C = $(p[3]), m = $(p[4]), D = $(p[5])"
+        return "σy = $sy MPa, Stoughton Yoon: A = $(p[1]) MPa, B = $(p[2]) MPa, C = $(p[3]), m = $(p[4]), D = $(p[5]) MPa"
     elseif func == Bilinear
-        return "σy = $(p[1]), Bilinear: Etan = $(p[2])"
+        return "σy = $(p[1]) MPa, Bilinear: Etan = $(p[2]) MPa"
     elseif func == SwiftVoce
-        return "σy = $sy, Swift-Voce: w1 = $(p[1]), w2 = $(p[2]), K = $(p[3]), ϵ0 = $(p[4]), n = $(p[5]), σ0 = $(p[6]), Rsat = $(p[7]), ζ = $(p[8])"
+        return "σy = $sy MPa, Swift-Voce: w1 = $(p[1]), w2 = $(p[2]), K = $(p[3]) MPa, ϵ0 = $(p[4]), n = $(p[5]), σ0 = $(p[6]) MPa, Rsat = $(p[7]) MPa, ζ = $(p[8])"
     elseif func == RamberOsgoodAlternativeReparametrized
         σy, ϵy, b, r = p[1:4]
-        return "σy = $σy, Alternative Ramberg: ϵy = $ϵy, b = $b, r = $r"
+        return "σy = $σy MPa, Alternative Ramberg: ϵy = $ϵy, b = $b, r = $r"
     else
         return "This was triggered"
     end
