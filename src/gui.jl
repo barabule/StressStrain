@@ -409,7 +409,8 @@ function recompute_data!(D::Dict{Symbol, Any})
     if D[:toein] > 0
         BD = toein_compensate(D[:base_data];
                             cut = D[:toein],
-                            elastic_strain_offset = D[:max_elastic_range])
+                            elastic_strain_offset = D[:max_elastic_range],
+                            e_modulus = D[:is_fixed_modulus] ? D[:e_modulus] : nothing)
         # @info "toein comp"
     else
         BD = D[:base_data]
@@ -868,12 +869,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
     
 
-    tb_extrapolation_strain = Textbox(fig, 
-                        validator = Float64,
-                        width = 50,
-                        halign=:left,
-                        boxcolor = :white,
-                        )
+    
 
     
 
@@ -881,7 +877,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
             Label(fig, "Change hardening curve fitting method.", font=:italic, fontsize = 12, halign= :left),
             hgrid!(Label(fig, "Method"), fit_menu),
             
-            hgrid!(Label(fig, "Extrapolate strain to"), tb_extrapolation_strain),
+            
             ;
             halign = :left,
             # tellheight = false, 
@@ -904,15 +900,7 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
         update_status_label!(D)
     end
 
-    on(tb_extrapolation_strain.stored_string) do s
-        
-        # SSE["export max strain"] = clamp(parse(Float64, s), last(SSE["hardening"].strain), Inf)
-        D[:max_plastic_strain] = clamp(parse(Float64, s), last(D[:hardening_portion].strain), Inf)
-       
-        update_stress_plot(D)
-        update_status_label!(D)
-        
-    end
+    
 
     
 
@@ -932,12 +920,21 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
     tb_hardening_pts = Textbox(fig, placeholder = "Enter number",
                         validator = Int,
-                        width = 0.5 * D[:sidebar_sub_width],
+                        width = 0.25 * D[:sidebar_sub_width],
+                        )
+
+
+    tb_extrapolation_strain = Textbox(fig, 
+                        validator = Float64,
+                        width = 50,
+                        halign=:left,
+                        boxcolor = :white,
                         )
 
     Lay[1,1] = vgrid!(
                     Label(fig, "Export controls", font=:italic, fontsize = 12, halign= :left),
-                    hgrid!(Label(fig, "Num Pts"), tb_hardening_pts),
+                    hgrid!(Label(fig, "Exported points"), tb_hardening_pts),
+                    hgrid!(Label(fig, "Extrapolate strain to"), tb_extrapolation_strain),
                     hgrid!(cb_exp_true, Label(fig, "True Stress"), halign = :left),
                     hgrid!(cb_exp_hardening, Label(fig, "Hardening"),halign = :left),
                     hgrid!(cb_exp_plot, Label(fig, "Plot"), halign = :left),
@@ -965,6 +962,15 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
         update_stress_plot(D)
     end
 
+    on(tb_extrapolation_strain.stored_string) do s
+        
+        # SSE["export max strain"] = clamp(parse(Float64, s), last(SSE["hardening"].strain), Inf)
+        D[:max_plastic_strain] = clamp(parse(Float64, s), last(D[:hardening_portion].strain), Inf)
+       
+        update_stress_plot(D)
+        update_status_label!(D)
+        
+    end
 
 end
 

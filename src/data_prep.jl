@@ -113,6 +113,7 @@ function toein_compensate(ss;
                 cut = 0.0, #cut at this strain
                 elastic_strain_offset = 1e-3, #how much of the new curve to use to get a slope
                 min_slope = -Inf, #smallest allowed slope 
+                e_modulus = nothing, #imposed e modulus
                 )
 
     @assert haskey(ss, :strain) && haskey(ss, :stress) "ss must have fields strain and stress !"
@@ -129,12 +130,15 @@ function toein_compensate(ss;
     #get the elastic portion of the cut curve
     elastic_strain_offset = clamp(elastic_strain_offset, 0, Inf)
     
-
-    next_slope = (ss.stress[icut+1] - ss.stress[icut]) / 
-                    (ss.strain[icut+1] - ss.strain[icut])
-
+    if isnothing(e_modulus)
+        next_slope = (ss.stress[icut+1] - ss.stress[icut]) / 
+                        (ss.strain[icut+1] - ss.strain[icut])
+        next_slope = max(next_slope, min_slope) #in case next slope is negative
+    else
+        @assert e_modulus > 0 "E modulus must be positive!"
+        next_slope = e_modulus
+    end
     
-    next_slope = max(next_slope, min_slope) #in case next slope is negative
     
     el_strain = ss.stress[icut] / next_slope
     offset_strain = ss.strain[icut] - el_strain
