@@ -777,6 +777,7 @@ function draw_emodulus_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
                             placeholder = "$(round(sld_modulus.value[]; sigdigits= 3))MPa",
                             validator = Float64,
                             width = 0.4 * D[:sidebar_sub_width],
+                            boxcolor = :white,
                             )
 
 
@@ -867,12 +868,6 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
                     default = "Linear",
                     width = 0.6 * D[:sidebar_sub_width])
 
-    
-
-    
-
-    
-
     Lay[1, 1] = vgrid!(
             Label(fig, "Change hardening curve fitting method.", font=:italic, fontsize = 12, halign= :left),
             hgrid!(Label(fig, "Method"), fit_menu),
@@ -899,11 +894,6 @@ function draw_hardening_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
         update_stress_plot(D)
         update_status_label!(D)
     end
-
-    
-
-    
-
 end
 
 
@@ -918,13 +908,15 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
     cb_exp_hardening = Checkbox(fig, checked = true)
     cb_exp_plot = Checkbox(fig, checked = true)
 
-    tb_hardening_pts = Textbox(fig, placeholder = "Enter number",
+    tb_hardening_pts = Textbox(fig, placeholder = "100",
                         validator = Int,
                         width = 0.25 * D[:sidebar_sub_width],
+                        boxcolor = :white,
                         )
 
 
     tb_extrapolation_strain = Textbox(fig, 
+                        placeholder = "$(D[:max_plastic_strain])",
                         validator = Float64,
                         width = 50,
                         halign=:left,
@@ -933,8 +925,8 @@ function draw_export_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
     Lay[1,1] = vgrid!(
                     Label(fig, "Export controls", font=:italic, fontsize = 12, halign= :left),
-                    hgrid!(Label(fig, "Exported points"), tb_hardening_pts),
-                    hgrid!(Label(fig, "Extrapolate strain to"), tb_extrapolation_strain),
+                    hgrid!(Label(fig, "Samples"), tb_hardening_pts, halign = :left),
+                    hgrid!(Label(fig, "Extrapolate strain to"), tb_extrapolation_strain, halign = :left),
                     hgrid!(cb_exp_true, Label(fig, "True Stress"), halign = :left),
                     hgrid!(cb_exp_hardening, Label(fig, "Hardening"),halign = :left),
                     hgrid!(cb_exp_plot, Label(fig, "Plot"), halign = :left),
