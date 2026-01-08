@@ -4,7 +4,6 @@ function data_gui(parent_screen::GLMakie.Screen , #GLFW screen to be able to clo
                 fn::AbstractString;
                 sidebar_width = 300,
                 tooclose = 1e-6, #tolerance for too close strain points
-                readahead = 10, #how many lines to read before import
                 )
 
 
