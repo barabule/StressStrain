@@ -158,7 +158,7 @@ function make_interpolant(func, data; alg = NelderMead())
         psw = [100, 1e-3, 0.2]
         pvc = [50, 100, 0.3]
         p0 = [w1, w2, psw..., pvc...]
-        lb = [-Inf, -Inf, zeros(6)...]
+        lb = [0.0, 0.0, zeros(6)...]
         ub= fill(Inf, 8)
         return Curvefit(data.stress, data.strain, func, p0, alg, true, lb, ub; extrapolate = true)
     end
