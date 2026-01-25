@@ -458,7 +458,8 @@ function recompute_data!(D::Dict{Symbol, Any})
     D[:max_plastic_strain] = max(D[:max_plastic_strain], last(D[:hardening_portion].strain))
 
     #8. update allowable elastic range
-    D[:max_elastic_range] = last(D[:true_stress].strain)
+    el_range = 0.8 * first(D[:true_stress].strain) + 0.2 * last(D[:true_stress].strain)
+    D[:max_elastic_range] = min(0.01, el_range)
     
     #9. hardening fit
     if D[:recompute_hardening_fit]
@@ -782,7 +783,7 @@ function draw_emodulus_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
 
     sld_offset = Slider(fig,
-                range= LinRange(1e-3, 0.1, 100),
+                range= LinRange(0.0, 0.01, 101), #hard coded
                 startvalue = 2e-3,
                 update_while_dragging = false,
                 
