@@ -55,7 +55,7 @@ function launch_gui(data = nothing;
             :max_plastic_strain => 0.0, #plastic strain to extrapolate to
             # elastic properties
             :e_modulus => 1.0,
-            :max_elastic_range => 5e-3,
+            :max_elastic_range => 5e-3,# up to where to search to fit the e modulus
             :is_fixed_modulus => false, #is the modulus fixed during recomputations ?
             #data source
             :is_true_stress => false,
@@ -235,7 +235,7 @@ function update_stress_plot(D::Dict{Symbol, Any})
     #delete the legend
     for (i, block) in enumerate(fig.content)
         if block isa Makie.Legend
-            # 3. If found, delete it using the delete! function
+            
             Makie.delete!(block)
         end
     end
@@ -298,6 +298,8 @@ function update_stress_plot(D::Dict{Symbol, Any})
         slin = E .* tlin
         lines!(ax, tlin, slin, linestyle = :dash, color = :red)
 
+        # vlines!(ax, D[:max_elastic_range], color = :green, linestyle = :dash )
+        
         if D[:plot_hardening_offset]
             lines!(ax, tlin .+ D[:hardening_offset], slin, color = (:red, 0.3), linestyle = :solid )
         end
@@ -309,7 +311,7 @@ function update_stress_plot(D::Dict{Symbol, Any})
     end
     
     if D[:plot_elastic_range]
-        vlines!(ax, [D[:max_elastic_range]], color = (:grey50, 0.5), linestyle = :solid)
+        vlines!(ax, [D[:max_elastic_range]], color = (:green, 0.75), linestyle = :dash)
     end
     
     axislegend(ax, position = :rb, merge = true)
@@ -458,8 +460,8 @@ function recompute_data!(D::Dict{Symbol, Any})
     D[:max_plastic_strain] = max(D[:max_plastic_strain], last(D[:hardening_portion].strain))
 
     #8. update allowable elastic range
-    el_range = 0.8 * first(D[:true_stress].strain) + 0.2 * last(D[:true_stress].strain)
-    D[:max_elastic_range] = min(0.01, el_range)
+    # el_range = 0.8 * first(D[:true_stress].strain) + 0.2 * last(D[:true_stress].strain)
+    # D[:max_elastic_range] = min(0.01, el_range)
     
     #9. hardening fit
     if D[:recompute_hardening_fit]
