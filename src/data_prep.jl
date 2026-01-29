@@ -110,43 +110,46 @@ end
 
 
 function toein_compensate(ss;
-                cut = 0.0, #cut at this strain
-                elastic_strain_offset = 1e-3, #how much of the new curve to use to get a slope
-                min_slope = -Inf, #smallest allowed slope 
+                cut_strain = 0.0, #cut_strain at this strain
+                elastic_strain_end = 1e-3, #how much of the new curve to use to get a slope 
                 e_modulus = nothing, #imposed e modulus
                 )
 
     @assert haskey(ss, :strain) && haskey(ss, :stress) "ss must have fields strain and stress !"
     
-    min_slope = max(min_slope, last(ss.stress)/last(ss.strain)) #E modulus cannot be < than last secant modulus
-
-    cut ≈ 0 && return ss #no need to do anything
-
-
-    icut = findfirst(s -> s >= cut, ss.strain)
-
-    icut == lastindex(ss.strain) || isnothing(icut) && return ss #fail
     
-    #get the elastic portion of the cut curve
-    elastic_strain_offset = clamp(elastic_strain_offset, 0, Inf)
-    
+
+    cut_strain ≈ 0 && return ss #no need to do anything
+
+    #find the index where the strain is greater than cut_strain
+    icut = findfirst(s -> s >= cut_strain, ss.strain)
+    i2 = icut
+    for i in icut+1:lastindex(ss.strain)
+        
+        if ss.strain[i] > elastic_strain_end
+            break
+        end
+        i2 = i
+    end
+
+    i2 = i2==icut ? icut+1 : i2
+    strain_portion = view(ss.strain, icut:i2)
+    stress_portion = view(ss.stress, icut:i2)
+    A = [ss.strain[icut:i2] ones(eltype(ss.strain), i2 - icut + 1)]
     if isnothing(e_modulus)
-        next_slope = (ss.stress[icut+1] - ss.stress[icut]) / 
-                        (ss.strain[icut+1] - ss.strain[icut])
-        next_slope = max(next_slope, min_slope) #in case next slope is negative
+        (slope, sig_0) = A \ ss.stress[icut:i2]
+        shift = sig_0 / slope
     else
-        @assert e_modulus > 0 "E modulus must be positive!"
-        next_slope = e_modulus
+        slope = e_modulus
+        avg_strain = sum(strain_portion) / length(strain_portion)
+        avg_stress = sum(stress_portion) / length(stress_portion)
+        shift = avg_stress / slope - avg_strain
     end
     
-    
-    el_strain = ss.stress[icut] / next_slope
-    offset_strain = ss.strain[icut] - el_strain
-    # @info "offset strain", offset_strain
-    strainout = ss.strain[icut:end] .- offset_strain
+    strainout = ss.strain[icut:end] .+ shift
     stressout = ss.stress[icut:end]
-    #add 0,0 as first point, only if there's no 0,0 point...
-    if offset_strain > 0 
+    
+    if shift != 0 
         z1 = zero(eltype(ss.strain))
         z2 = zero(eltype(ss.stress))
         prepend!(strainout, z1)

@@ -410,8 +410,8 @@ function recompute_data!(D::Dict{Symbol, Any})
     #2. check if toein
     if D[:toein] > 0
         BD = toein_compensate(D[:base_data];
-                            cut = D[:toein],
-                            elastic_strain_offset = D[:max_elastic_range],
+                            cut_strain = D[:toein],
+                            elastic_strain_end = D[:max_elastic_range],
                             e_modulus = D[:is_fixed_modulus] ? D[:e_modulus] : nothing)
         # @info "toein comp"
     else
