@@ -55,14 +55,17 @@ function launch_gui(data = nothing;
             :max_plastic_strain => 0.0, #plastic strain to extrapolate to
             # elastic properties
             :e_modulus => 1.0,
-            :max_elastic_range => 5e-3,# up to where to search to fit the e modulus
+            :max_elastic_range_fraction => 0.5,
+            :max_elastic_range => 0.1,# up to where to search to fit the e modulus
             :is_fixed_modulus => false, #is the modulus fixed during recomputations ?
             #data source
             :is_true_stress => false,
             :rawdata => data, #this is the actual raw data from the import- must not be changed
             # tunable
             :hardening_offset => 2e-3,
+            :max_hardening_offset_fraction => 0.2,
             :toein => 0.0, #cut the beginning of base_data and shift
+            :max_toein_fraction => 0.5,
             :cutoff => last(data.strain), # cut at the end
             #recomputable
             :base_data => deepcopy(data), #this is the basis for all the computations - can be changed by resampling
@@ -785,7 +788,7 @@ function draw_emodulus_controls!(Lay::GridLayout, D::Dict{Symbol, Any})
 
 
     sld_offset = Slider(fig,
-                range= LinRange(0.0, 0.01, 101), #hard coded
+                range= LinRange(0.0, 0.1, 501), #hard coded
                 startvalue = 2e-3,
                 update_while_dragging = false,
                 

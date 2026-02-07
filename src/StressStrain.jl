@@ -13,6 +13,8 @@ include("hardening_laws.jl")
 include("bezier.jl")
 include("data_gui.jl")
 include("gui.jl")
+include("alternate.jl")
+
 
 export launch_gui
 export engineering_to_true, true_to_engineering

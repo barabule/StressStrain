@@ -30,5 +30,5 @@ data = read_stress_strain_data(fn; delim = ',',
                     skipstart = 1,
                     )
 
-
+StressStrain.alt_gui()
 launch_gui()
