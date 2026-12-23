@@ -33,21 +33,6 @@ function _input_text_string(label::String, str::String; buf_size::Int = 256)
     return (changed, new_str)
 end
 
-function export_dataset_csv(ds::CurveDataset, folder::AbstractString, density::Int, delim::Char;
-                            export_true::Bool = true, export_hardening::Bool = true)
-    mkpath(folder)
-    if export_hardening && ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
-        tout = collect(LinRange(0.0, ds.max_plastic_strain, density))
-        sout = ds.hardening_fitter.(tout)
-        writedlm(joinpath(folder, "$(ds.name)_hardening.csv"), [tout sout], delim)
-    end
-    if export_true && !isempty(ds.true_strain)
-        writedlm(joinpath(folder, "$(ds.name)_true_stress.csv"),
-                 [ds.true_strain ds.true_stress], delim)
-    end
-    return nothing
-end
-
 function render_menu_bar!(state::AppState)
     if CImGui.BeginMainMenuBar()
         if CImGui.BeginMenu("File")
@@ -279,6 +264,39 @@ function render_right_panel!(state::AppState)
             min_ep = isempty(ds.hard_strain) ? 0.0 : last(ds.hard_strain)
             ds.max_plastic_strain = max(min_ep, mps_ref[])
         end
+
+        CImGui.Separator()
+        jf_ref = Ref{Bool}(state.joint_fit_mode)
+        if CImGui.Checkbox("Joint Multi-Rate Fit", jf_ref)
+            state.joint_fit_mode = jf_ref[]
+            for d in state.datasets
+                d.dirty_fit = true
+            end
+        end
+
+        em_ref = Ref{Bool}(state.enforce_monotonicity)
+        if CImGui.Checkbox("Enforce Monotonicity", em_ref)
+            state.enforce_monotonicity = em_ref[]
+            for d in state.datasets
+                d.dirty_fit = true
+            end
+        end
+
+        nc_ref = Ref{Bool}(state.enforce_non_crossing)
+        if CImGui.Checkbox("Enforce Non-Crossing", nc_ref)
+            state.enforce_non_crossing = nc_ref[]
+            for d in state.datasets
+                d.dirty_fit = true
+            end
+        end
+
+        ip_ref = Ref{Cfloat}(Cfloat(state.inflection_penalty))
+        if CImGui.SliderFloat("Smoothness Penalty", ip_ref, 0.0f0, 10.0f0, "%.2f")
+            state.inflection_penalty = Float64(ip_ref[])
+            for d in state.datasets
+                d.dirty_fit = true
+            end
+        end
     end
 
     if CImGui.CollapsingHeader("Export")
@@ -307,6 +325,9 @@ function render_right_panel!(state::AppState)
                                    export_true = state.export_true_stress,
                                    export_hardening = state.export_hardening)
             end
+        end
+        if CImGui.Button("Export Material Card (Multi-Rate)")
+            export_multirate_card(state)
         end
     end
     return nothing

@@ -45,6 +45,8 @@ Base.@kwdef mutable struct CurveDataset
     alg::Any = NelderMead()
     fit_status_text::String = ""
     max_plastic_strain::Float64 = 0.1
+    is_monotonic::Bool = true
+    inflection_count::Int = 0
 
     # Dirty flags
     dirty_true_stress::Bool = true
@@ -101,6 +103,9 @@ Base.@kwdef mutable struct AppState
     enforce_monotonicity::Bool = true
     enforce_non_crossing::Bool = true
     inflection_penalty::Float64 = 0.0
+    rate_ordering_ok::Bool = true
+    min_rate_gap::Float64 = 0.0
+    global_status_text::String = ""
 
     # Plot Visibility Toggles
     show_raw::Bool = true
@@ -147,7 +152,9 @@ end
 Incrementally recompute true stress, Young's modulus, hardening portion,
 and hardening fit for `ds` according to its dirty flags.
 """
-function recompute_dataset!(ds::CurveDataset)
+function recompute_dataset!(ds::CurveDataset;
+                            enforce_monotonicity::Bool = true,
+                            inflection_penalty::Float64 = 0.0)
     if ds.dirty_true_stress
         bd = (; strain = ds.base_strain, stress = ds.base_stress)
         if ds.toein > 0
@@ -196,7 +203,17 @@ function recompute_dataset!(ds::CurveDataset)
     if ds.dirty_fit
         if length(ds.hard_strain) >= 2
             hp_data = (; strain = ds.hard_strain, stress = ds.hard_stress)
-            ds.hardening_fitter = make_interpolant(ds.hardening_interpolant, hp_data; alg = ds.alg)
+            if (enforce_monotonicity || inflection_penalty > 0.0) &&
+               (ds.hardening_interpolant in PARAMETRIC_HARDENING_LAWS)
+                ds.hardening_fitter = fit_constrained_hardening(
+                    ds.hardening_interpolant, hp_data;
+                    max_plastic_strain = ds.max_plastic_strain,
+                    enforce_monotonicity = enforce_monotonicity,
+                    inflection_penalty = inflection_penalty,
+                )
+            else
+                ds.hardening_fitter = make_interpolant(ds.hardening_interpolant, hp_data; alg = ds.alg)
+            end
             ds.fit_status_text = "E = $(ds.e_modulus) MPa, " *
                                  interpolant_label(ds.hardening_fitter, ds.hardening_interpolant)
         else
@@ -210,15 +227,83 @@ function recompute_dataset!(ds::CurveDataset)
 end
 
 """
-    update_dirty!(state::AppState)
+    validate_state!(state::AppState)
 
-Recompute all datasets in `state` that have pending dirty flags.
+Evaluate monotonicity, inflection count, and multi-strain-rate non-crossing
+diagnostics across all visible datasets in `state`.
 """
-function update_dirty!(state::AppState)
+function validate_state!(state::AppState)
+    valid_ds = CurveDataset[]
     for ds in state.datasets
-        if ds.dirty_true_stress || ds.dirty_modulus || ds.dirty_hardening_portion || ds.dirty_fit
-            recompute_dataset!(ds)
+        if ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
+            grid = collect(LinRange(0.0, ds.max_plastic_strain, 100))
+            ds.is_monotonic, _ = check_monotonicity(ds.hardening_fitter, grid)
+            ds.inflection_count = count_inflections(ds.hardening_fitter, grid)
+            ds.visible && push!(valid_ds, ds)
+        else
+            ds.is_monotonic = true
+            ds.inflection_count = 0
         end
     end
+
+    if length(valid_ds) >= 2
+        emax = maximum(d -> d.max_plastic_strain, valid_ds)
+        shared_grid = collect(LinRange(0.0, emax, 100))
+        fitters = [d.hardening_fitter for d in valid_ds]
+        rates = [d.strain_rate for d in valid_ds]
+        state.rate_ordering_ok, state.min_rate_gap, _ = check_rate_ordering(fitters, rates, shared_grid)
+    else
+        state.rate_ordering_ok = true
+        state.min_rate_gap = 0.0
+    end
+
+    all_mono = all(d -> d.is_monotonic, valid_ds)
+    max_inf = isempty(valid_ds) ? 0 : maximum(d -> d.inflection_count, valid_ds)
+    mono_str = all_mono ? "OK" : "NON-MONOTONIC"
+    rate_str = state.rate_ordering_ok ? "OK" : "CROSSING ($(round(state.min_rate_gap; sigdigits=3)) MPa)"
+    state.global_status_text = "Monotonic: $mono_str | Max Inflections: $max_inf | Rate Ordering: $rate_str"
+    return nothing
+end
+
+"""
+    update_dirty!(state::AppState)
+
+Recompute all datasets in `state` that have pending dirty flags, optionally
+performing coupled multi-rate constrained fitting, and update validation metrics.
+"""
+function update_dirty!(state::AppState)
+    any_dirty = false
+    for ds in state.datasets
+        if ds.dirty_true_stress || ds.dirty_modulus || ds.dirty_hardening_portion || ds.dirty_fit
+            any_dirty = true
+            recompute_dataset!(ds;
+                               enforce_monotonicity = state.enforce_monotonicity,
+                               inflection_penalty = state.inflection_penalty)
+        end
+    end
+
+    if any_dirty && state.joint_fit_mode
+        joint_ds = filter(d -> d.visible && length(d.hard_strain) >= 2, state.datasets)
+        if length(joint_ds) >= 2
+            funcs = [d.hardening_interpolant for d in joint_ds]
+            datas = [(; strain = d.hard_strain, stress = d.hard_stress) for d in joint_ds]
+            rates = [d.strain_rate for d in joint_ds]
+            emax = maximum(d -> d.max_plastic_strain, joint_ds)
+            fitters = fit_multirate_curves(
+                funcs, datas, rates;
+                max_plastic_strain = emax,
+                enforce_monotonicity = state.enforce_monotonicity,
+                enforce_non_crossing = state.enforce_non_crossing,
+                inflection_penalty = state.inflection_penalty,
+            )
+            for (d, fit) in zip(joint_ds, fitters)
+                d.hardening_fitter = fit
+                d.fit_status_text = "E = $(d.e_modulus) MPa, " *
+                                    interpolant_label(fit, d.hardening_interpolant)
+            end
+        end
+    end
+
+    any_dirty && validate_state!(state)
     return nothing
 end

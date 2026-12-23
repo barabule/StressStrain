@@ -11,6 +11,7 @@ using ModernGL
 include("data_prep.jl")
 include("hardening_laws.jl")
 include("state.jl")
+include("export.jl")
 include("ui/bezier_editor.jl")
 include("ui/import_modal.jl")
 include("ui/controls.jl")
@@ -23,10 +24,13 @@ export get_hardening_portion
 export toein_compensate
 export read_stress_strain_data
 export CurveDataset, AppState, ImportModalState, BezierEditState
-export active_dataset, recompute_dataset!, update_dirty!
+export active_dataset, recompute_dataset!, update_dirty!, validate_state!
 export make_initial_state, render_plot!, render_frame!
 export open_import_modal!, commit_import!, clean_import_data!
 export init_bezier_state, apply_bezier_to_dataset!, piecewise_cubic_bezier
+export check_monotonicity, count_inflections, check_rate_ordering
+export fit_constrained_hardening, fit_multirate_curves
+export export_dataset_csv, export_multirate_card
 
 # PrecompileTools workload deactivated for now during CImGui transition.
 

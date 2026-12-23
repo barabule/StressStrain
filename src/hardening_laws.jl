@@ -196,3 +196,265 @@ function interpolant_label(interpolant, func; sigdigits = 3)
     end
     
 end
+
+"""
+    FittedHardeningCurve{F}
+
+Callable wrapper around an analytic hardening law `func(t, p)` and its fitted
+parameter vector `pmin`, compatible with `Curvefit` evaluation and `interpolant_label`.
+"""
+struct FittedHardeningCurve{F}
+    func::F
+    pmin::Vector{Float64}
+end
+
+(f::FittedHardeningCurve)(t::Real) = f.func(t, f.pmin)
+(f::FittedHardeningCurve)(t::AbstractArray) = f.func(t, f.pmin)
+
+const PARAMETRIC_HARDENING_LAWS = (
+    Bilinear,
+    Swift,
+    Voce,
+    HockettSherby,
+    StoughtonYoon,
+    SwiftVoce,
+)
+
+function _law_initial_and_bounds(func, strain, stress)
+    s0 = isempty(stress) ? 50.0 : Float64(first(stress))
+    smax = isempty(stress) ? 200.0 : Float64(maximum(stress))
+    if func == Bilinear
+        return ([max(1.0, s0), max(10.0, smax - s0)], [0.0, 0.0])
+    elseif func == Swift
+        return ([max(10.0, smax), 1e-3, 0.2], [0.0, 0.0, 0.0])
+    elseif func == Voce
+        return ([max(1.0, s0), max(1.0, smax - s0), 5.0], [0.0, 0.0, 0.0])
+    elseif func == HockettSherby
+        return ([max(10.0, smax), max(1.0, smax - s0), 1.0, 0.5], [0.0, 0.0, 0.0, 0.0])
+    elseif func == StoughtonYoon
+        return ([max(10.0, smax), max(1.0, smax - s0), 1.0, 0.5, 1.0], zeros(5))
+    elseif func == SwiftVoce
+        return ([0.5, 0.5, max(10.0, smax), 1e-3, 0.2, max(1.0, s0), max(1.0, smax - s0), 5.0], zeros(8))
+    end
+    error("Unsupported parametric law: $func")
+end
+
+"""
+    check_monotonicity(f, eps_grid; tol = -1e-6) -> (is_monotonic::Bool, min_slope::Float64)
+
+Evaluate `f` on `eps_grid` and verify that finite-difference slopes are `>= tol`.
+"""
+function check_monotonicity(f, eps_grid::AbstractVector{<:Real}; tol::Float64 = -1e-6)
+    length(eps_grid) < 2 && return (true, 0.0)
+    vals = Float64.(f.(eps_grid))
+    dvals = diff(vals)
+    deps = diff(Float64.(eps_grid))
+    slopes = dvals ./ max.(deps, 1e-12)
+    min_slope = minimum(slopes)
+    return (min_slope >= tol, min_slope)
+end
+
+"""
+    count_inflections(f, eps_grid; rtol = 1e-5) -> Int
+
+Count the number of curvature sign changes (inflection points) of `f` on `eps_grid`.
+"""
+function count_inflections(f, eps_grid::AbstractVector{<:Real}; rtol::Float64 = 1e-5)
+    length(eps_grid) < 4 && return 0
+    vals = Float64.(f.(eps_grid))
+    d2 = diff(diff(vals))
+    scale = max(1.0, maximum(abs, vals)) * rtol
+    prev_sign = 0
+    inflections = 0
+    for v in d2
+        abs(v) <= scale && continue
+        s = v > 0 ? 1 : -1
+        if prev_sign != 0 && s != prev_sign
+            inflections += 1
+        end
+        prev_sign = s
+    end
+    return inflections
+end
+
+"""
+    check_rate_ordering(fitters, rates, eps_grid; tol = -1e-6)
+
+Given `fitters` and corresponding `rates`, verify that curves at higher strain
+rates do not fall below curves at lower strain rates on `eps_grid`.
+Returns `(is_ordered::Bool, min_gap::Float64, crossing_pairs::Vector{Tuple{Int, Int}})`.
+"""
+function check_rate_ordering(fitters::AbstractVector, rates::AbstractVector{<:Real},
+                             eps_grid::AbstractVector{<:Real}; tol::Float64 = -1e-6)
+    n = length(fitters)
+    n < 2 && return (true, 0.0, Tuple{Int, Int}[])
+    order = sortperm(rates)
+    evals = [Float64.(fitters[idx].(eps_grid)) for idx in order]
+
+    min_gap = Inf
+    crossings = Tuple{Int, Int}[]
+    for k in 1:(n - 1)
+        rates[order[k + 1]] > rates[order[k]] || continue
+        gap = minimum(evals[k + 1] .- evals[k])
+        min_gap = min(min_gap, gap)
+        if gap < tol
+            push!(crossings, (order[k], order[k + 1]))
+        end
+    end
+    isfinite(min_gap) || (min_gap = 0.0)
+    return (isempty(crossings), min_gap, crossings)
+end
+
+"""
+    fit_constrained_hardening(func, data; max_plastic_strain = nothing,
+                              enforce_monotonicity = true, inflection_penalty = 0.0,
+                              maxiter = 1500)
+
+Fit a parametric hardening law `func` to `data` with non-negative parameter
+bounds and optional monotonicity and curvature-smoothness penalties.
+"""
+function fit_constrained_hardening(func, data;
+                                   max_plastic_strain::Union{Nothing, Real} = nothing,
+                                   enforce_monotonicity::Bool = true,
+                                   inflection_penalty::Float64 = 0.0,
+                                   maxiter::Int = 1500)
+    if !(func in PARAMETRIC_HARDENING_LAWS)
+        return make_interpolant(func, data)
+    end
+
+    eps = Float64.(data.strain)
+    sig = Float64.(data.stress)
+    p0, lb = _law_initial_and_bounds(func, eps, sig)
+
+    # Warm-start from unconstrained Curvefit when possible
+    try
+        base_fit = make_interpolant(func, data)
+        if hasproperty(base_fit, :pmin)
+            p0 = max.(Float64.(base_fit.pmin), lb .+ 1e-8)
+        end
+    catch
+    end
+
+    emax = isnothing(max_plastic_strain) ? maximum(eps) : max(maximum(eps), Float64(max_plastic_strain))
+    eval_grid = collect(LinRange(0.0, emax, 60))
+
+    function objective(p)
+        any(p .< lb) && return 1e18 + sum(abs2, min.(0.0, p .- lb)) * 1e12
+        pred_data = func(eps, p)
+        loss = sum(abs2, pred_data .- sig) / length(eps)
+
+        if enforce_monotonicity || inflection_penalty > 0.0
+            pred_grid = func(eval_grid, p)
+            if enforce_monotonicity
+                neg_slopes = max.(0.0, -diff(pred_grid))
+                loss += 1e6 * sum(abs2, neg_slopes)
+            end
+            if inflection_penalty > 0.0
+                d2 = diff(diff(pred_grid))
+                loss += inflection_penalty * sum(abs2, d2)
+            end
+        end
+        return loss
+    end
+
+    res = Optim.optimize(objective, p0, NelderMead(), Optim.Options(iterations = maxiter))
+    p_opt = max.(Optim.minimizer(res), lb)
+    return FittedHardeningCurve(func, p_opt)
+end
+
+"""
+    fit_multirate_curves(funcs, datas, rates; max_plastic_strain = nothing,
+                         enforce_monotonicity = true, enforce_non_crossing = true,
+                         inflection_penalty = 0.0, min_rate_gap = 1e-3, maxiter = 2500)
+
+Jointly fit multiple parametric hardening curves across strain rates `rates`,
+enforcing monotonicity, smoothness, and non-crossing (`σ(ε, rate_high) >= σ(ε, rate_low)`).
+Returns a vector of `FittedHardeningCurve`s in the original input order.
+"""
+function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rates::AbstractVector{<:Real};
+                              max_plastic_strain::Union{Nothing, Real} = nothing,
+                              enforce_monotonicity::Bool = true,
+                              enforce_non_crossing::Bool = true,
+                              inflection_penalty::Float64 = 0.0,
+                              min_rate_gap::Float64 = 1e-3,
+                              maxiter::Int = 2500)
+    n = length(datas)
+    @assert n == length(funcs) == length(rates)
+
+    # Fallback to individual constrained fits if any curve is non-parametric
+    if any(f -> !(f in PARAMETRIC_HARDENING_LAWS), funcs)
+        return [fit_constrained_hardening(funcs[i], datas[i];
+                                           max_plastic_strain,
+                                           enforce_monotonicity,
+                                           inflection_penalty) for i in 1:n]
+    end
+
+    order = sortperm(rates)
+    p0_blocks = Vector{Vector{Float64}}(undef, n)
+    lb_blocks = Vector{Vector{Float64}}(undef, n)
+    offsets = Vector{Int}(undef, n)
+    total_params = 0
+
+    for i in 1:n
+        single = fit_constrained_hardening(funcs[i], datas[i];
+                                           max_plastic_strain,
+                                           enforce_monotonicity,
+                                           inflection_penalty)
+        _, lb = _law_initial_and_bounds(funcs[i], datas[i].strain, datas[i].stress)
+        p0_blocks[i] = max.(Float64.(single.pmin), lb .+ 1e-8)
+        lb_blocks[i] = lb
+        offsets[i] = total_params
+        total_params += length(lb)
+    end
+
+    p0 = reduce(vcat, p0_blocks)
+    lb_all = reduce(vcat, lb_blocks)
+    emax = isnothing(max_plastic_strain) ? maximum(d -> maximum(d.strain), datas) : Float64(max_plastic_strain)
+    eval_grid = collect(LinRange(0.0, emax, 50))
+
+    function joint_objective(p)
+        any(p .< lb_all) && return 1e18 + sum(abs2, min.(0.0, p .- lb_all)) * 1e12
+
+        loss = 0.0
+        grid_evals = Vector{Vector{Float64}}(undef, n)
+
+        for i in 1:n
+            len = length(lb_blocks[i])
+            pi = view(p, (offsets[i] + 1):(offsets[i] + len))
+            eps_i = datas[i].strain
+            sig_i = datas[i].stress
+            pred_i = funcs[i](eps_i, pi)
+            loss += sum(abs2, pred_i .- sig_i) / length(eps_i)
+
+            ge = funcs[i](eval_grid, pi)
+            grid_evals[i] = ge
+
+            if enforce_monotonicity
+                loss += 1e6 * sum(abs2, max.(0.0, -diff(ge)))
+            end
+            if inflection_penalty > 0.0
+                loss += inflection_penalty * sum(abs2, diff(diff(ge)))
+            end
+        end
+
+        if enforce_non_crossing && n >= 2
+            for k in 1:(n - 1)
+                idx_lo, idx_hi = order[k], order[k + 1]
+                rates[idx_hi] > rates[idx_lo] || continue
+                violation = max.(0.0, grid_evals[idx_lo] .- grid_evals[idx_hi] .+ min_rate_gap)
+                loss += 1e6 * sum(abs2, violation)
+            end
+        end
+
+        return loss
+    end
+
+    res = Optim.optimize(joint_objective, p0, NelderMead(), Optim.Options(iterations = maxiter))
+    p_opt = max.(Optim.minimizer(res), lb_all)
+
+    return [begin
+        len = length(lb_blocks[i])
+        pi = collect(Float64, view(p_opt, (offsets[i] + 1):(offsets[i] + len)))
+        FittedHardeningCurve(funcs[i], pi)
+    end for i in 1:n]
+end

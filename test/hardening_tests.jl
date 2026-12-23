@@ -136,4 +136,50 @@ end
         @test isfile(joinpath(tmpdir, "$(ds.name)_true_stress.csv"))
     end
 end
+
+@testset "Multi-Rate & Physics Constraints" begin
+    ep = collect(LinRange(0.0, 0.2, 40))
+    # Diagnostics
+    mono_ok, _ = SS.check_monotonicity(t -> 100.0 + 50.0 * t^0.3, ep)
+    @test mono_ok
+    mono_bad, _ = SS.check_monotonicity(t -> 100.0 - 10.0 * t, ep)
+    @test !mono_bad
+
+    @test SS.count_inflections(t -> 100.0 + 50.0 * (1.0 - exp(-10.0 * t)), ep) == 0
+    @test SS.count_inflections(t -> 100.0 + 10.0 * sin(50.0 * t), ep) >= 2
+
+    # Joint multi-rate fitting with non-crossing & monotonicity
+    s_lo = @. 150.0 * (0.005 + ep)^0.20
+    s_hi = @. 165.0 * (0.005 + ep)^0.20
+    # Deliberately perturb one point so raw curves cross slightly
+    s_lo[end] = s_hi[end] + 2.0
+
+    ds1 = SS.CurveDataset(; id = 1, name = "QS", strain_rate = 1e-3,
+                          is_true_stress = true,
+                          raw_strain = ep .+ (s_lo ./ 200_000.0), raw_stress = s_lo,
+                          hardening_interpolant = SS.Swift)
+    ds2 = SS.CurveDataset(; id = 2, name = "HR", strain_rate = 100.0,
+                          is_true_stress = true,
+                          raw_strain = ep .+ (s_hi ./ 200_000.0), raw_stress = s_hi,
+                          hardening_interpolant = SS.Swift)
+
+    state = SS.AppState(;
+        material_name = "TestSteel",
+        datasets = [ds1, ds2],
+        joint_fit_mode = true,
+        enforce_monotonicity = true,
+        enforce_non_crossing = true,
+    )
+    SS.update_dirty!(state)
+
+    @test ds1.is_monotonic
+    @test ds2.is_monotonic
+    @test state.rate_ordering_ok
+    @test state.min_rate_gap >= -1e-6
+
+    mktempdir() do tmpdir
+        card_path = SS.export_multirate_card(state; folder = tmpdir, density = 50)
+        @test isfile(card_path)
+    end
+end
         

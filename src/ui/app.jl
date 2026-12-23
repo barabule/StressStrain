@@ -184,6 +184,13 @@ function render_frame!(state::AppState)
         ds = active_dataset(state)
         status = isnothing(ds) ? "No dataset loaded" : ds.fit_status_text
         CImGui.Text(status)
+        if !isempty(state.global_status_text)
+            CImGui.SameLine()
+            all_ok = state.rate_ordering_ok && all(d -> d.is_monotonic, state.datasets)
+            col = all_ok ? CImGui.ImVec4(0.2f0, 0.75f0, 0.25f0, 1.0f0) :
+                           CImGui.ImVec4(0.95f0, 0.35f0, 0.2f0, 1.0f0)
+            CImGui.TextColored(col, " | " * state.global_status_text)
+        end
     end
     CImGui.End()
 
