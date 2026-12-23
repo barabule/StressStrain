@@ -87,5 +87,10 @@ end
     @test !isempty(ds.hard_strain)
     @test ds.hardening_fitter !== nothing
     @test !isempty(ds.fit_status_text)
+
+    precomp_state = SS.launch_gui(; precompile_run = true)
+    @test precomp_state isa SS.AppState
+    @test length(precomp_state.datasets) == 1
+    @test !isempty(precomp_state.datasets[1].fit_status_text)
 end
         
