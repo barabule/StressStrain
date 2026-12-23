@@ -36,8 +36,12 @@ function render_plot!(state::AppState)
     ImPlot.SetNextAxisLimitsX(0.0, 0.15, ImPlot.ImPlotCond_Once)
     ImPlot.SetNextAxisLimitsY(0.0, 150.0, ImPlot.ImPlotCond_Once)
 
+    ImPlot.PushStyleColor(ImPlot.ImPlotCol_PlotBg, CImGui.ImVec4(0.96f0, 0.96f0, 0.97f0, 1.0f0))
+    ImPlot.PushStyleColor(ImPlot.ImPlotCol_FrameBg, CImGui.ImVec4(0.92f0, 0.92f0, 0.94f0, 1.0f0))
+
     plot_size = CImGui.ImVec2(-1, -1)
     if ImPlot.BeginPlot(state.material_name, "True Strain [-]", "True Stress [MPa]", plot_size)
+        ImPlot.SetupLegend(ImPlot.ImPlotLocation_SouthEast)
         active_ds = active_dataset(state)
 
         for ds in state.datasets
@@ -142,6 +146,7 @@ function render_plot!(state::AppState)
 
         ImPlot.EndPlot()
     end
+    ImPlot.PopStyleColor(2)
     return nothing
 end
 
@@ -204,6 +209,24 @@ end
 Launch the interactive CImGui + ImPlot StressStrain GUI.
 When `precompile_run = true`, runs state initialization headlessly without opening a window.
 """
+function _load_ui_font!()
+    candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+    )
+    for path in candidates
+        if isfile(path)
+            io = unsafe_load(CImGui.GetIO())
+            CImGui.AddFontFromFileTTF(io.Fonts, path, 15.0f0)
+            return true
+        end
+    end
+    return false
+end
+
 function launch_gui(data = nothing;
                     window_size::Tuple{Int, Int} = (1400, 860),
                     window_title::String = "StressStrain Fitter",
@@ -214,6 +237,8 @@ function launch_gui(data = nothing;
     CImGui.set_backend(:GlfwOpenGL3)
     ctx = CImGui.CreateContext()
     p_ctx = ImPlot.CreateContext()
+    ImPlot.StyleColorsLight(ImPlot.GetStyle())
+    _load_ui_font!()
 
     drop_registered = Ref(false)
 

@@ -33,6 +33,17 @@ function _input_text_string(label::String, str::String; buf_size::Int = 256)
     return (changed, new_str)
 end
 
+const _VIEW_TOGGLES = (
+    ("Raw Data", :show_raw),
+    ("Engineering Data", :show_engineering),
+    ("True Stress", :show_true_stress),
+    ("Hardening Points", :show_hardening_points),
+    ("Hardening Fit", :show_hardening_fit),
+    ("Modulus Line", :show_modulus_line),
+    ("Offset Line", :show_offset_line),
+    ("Interactive Drag Lines", :show_drag_lines),
+)
+
 function render_menu_bar!(state::AppState)
     if CImGui.BeginMainMenuBar()
         if CImGui.BeginMenu("File")
@@ -46,16 +57,7 @@ function render_menu_bar!(state::AppState)
             CImGui.EndMenu()
         end
         if CImGui.BeginMenu("View")
-            for (lbl, fld) in (
-                ("Raw Data", :show_raw),
-                ("Engineering Data", :show_engineering),
-                ("True Stress", :show_true_stress),
-                ("Hardening Points", :show_hardening_points),
-                ("Hardening Fit", :show_hardening_fit),
-                ("Modulus Line", :show_modulus_line),
-                ("Offset Line", :show_offset_line),
-                ("Interactive Drag Lines", :show_drag_lines),
-            )
+            for (lbl, fld) in _VIEW_TOGGLES
                 val_ref = Ref{Bool}(getfield(state, fld))
                 if CImGui.MenuItem(lbl, "", val_ref)
                     setfield!(state, fld, val_ref[])
@@ -138,6 +140,16 @@ function render_left_panel!(state::AppState)
         if CImGui.Checkbox("Data is true stress", tt_ref)
             ds.is_true_stress = tt_ref[]
             ds.dirty_true_stress = true
+        end
+    end
+
+    CImGui.Separator()
+    if CImGui.CollapsingHeader("Visibility", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
+        for (lbl, fld) in _VIEW_TOGGLES
+            val_ref = Ref{Bool}(getfield(state, fld))
+            if CImGui.Checkbox(lbl, val_ref)
+                setfield!(state, fld, val_ref[])
+            end
         end
     end
     return nothing
