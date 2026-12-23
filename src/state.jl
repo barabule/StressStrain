@@ -1,0 +1,224 @@
+"""
+    CurveDataset
+
+Mutable container for a single measured stress-strain curve, its processing
+parameters, computed true stress / hardening outputs, fitted hardening law,
+and dirty flags for incremental recomputation.
+"""
+Base.@kwdef mutable struct CurveDataset
+    id::Int
+    name::String = "Curve 1"
+    strain_rate::Float64 = 1e-3
+    visible::Bool = true
+    color::NTuple{4, Float32} = (0.1f0, 0.4f0, 0.8f0, 1.0f0)
+
+    # Raw & Base Data
+    is_true_stress::Bool = false
+    raw_strain::Vector{Float64}
+    raw_stress::Vector{Float64}
+    base_strain::Vector{Float64} = copy(raw_strain)
+    base_stress::Vector{Float64} = copy(raw_stress)
+
+    # Processing Parameters
+    toein::Float64 = 0.0
+    cutoff::Float64 = isempty(raw_strain) ? 0.0 : last(raw_strain)
+    max_elastic_range::Float64 = 1e-3
+    e_modulus::Float64 = 1.0
+    is_fixed_modulus::Bool = false
+    hardening_offset::Float64 = 2e-3
+
+    # Resampling
+    resampler::Any = LinearInterpolation
+    resample_density::Int = 100
+    bspline_degree::Int = 3
+    bspline_num_pts::Int = 4
+
+    # Computed Outputs
+    true_strain::Vector{Float64} = Float64[]
+    true_stress::Vector{Float64} = Float64[]
+    hard_strain::Vector{Float64} = Float64[]
+    hard_stress::Vector{Float64} = Float64[]
+
+    # Fitting
+    hardening_interpolant::Any = Swift
+    hardening_fitter::Any = nothing
+    alg::Any = NelderMead()
+    fit_status_text::String = ""
+    max_plastic_strain::Float64 = 0.1
+
+    # Dirty flags
+    dirty_true_stress::Bool = true
+    dirty_modulus::Bool = true
+    dirty_hardening_portion::Bool = true
+    dirty_fit::Bool = true
+end
+
+"""
+    ImportModalState
+
+State for the CSV/text import modal dialog.
+"""
+Base.@kwdef mutable struct ImportModalState
+    filepath::String
+    df::DataFrame
+    num_cols::Int = size(df, 2)
+    strain_col::Int = 1
+    stress_col::Int = 2
+    strain_mult::Float64 = 1.0
+    stress_mult::Float64 = 1.0
+    strain_rate::Float64 = 1e-3
+    is_true_stress::Bool = false
+    strain::Vector{Float64} = Float64.(df[:, 1])
+    stress::Vector{Float64} = Float64.(df[:, 2])
+    abnormal_indices::Vector{Int} = find_abnormal_points((; strain, stress))
+end
+
+"""
+    BezierEditState
+
+State for inline piecewise cubic Bézier curve editing on the main plot.
+"""
+Base.@kwdef mutable struct BezierEditState
+    dataset_id::Int
+    control_points::Vector{NTuple{2, Float64}}
+    scale_strain::Float64 = 1.0
+    scale_stress::Float64 = 1.0
+    dragged_index::Union{Nothing, Int} = nothing
+end
+
+"""
+    AppState
+
+Top-level application state for the CImGui + ImPlot StressStrain GUI.
+"""
+Base.@kwdef mutable struct AppState
+    material_name::String = "Material"
+    datasets::Vector{CurveDataset} = CurveDataset[]
+    active_dataset_idx::Int = 1
+
+    # Multi-rate & Physics Constraints
+    joint_fit_mode::Bool = false
+    enforce_monotonicity::Bool = true
+    enforce_non_crossing::Bool = true
+    inflection_penalty::Float64 = 0.0
+
+    # Plot Visibility Toggles
+    show_raw::Bool = true
+    show_engineering::Bool = true
+    show_true_stress::Bool = true
+    show_hardening_points::Bool = true
+    show_hardening_fit::Bool = true
+    show_modulus_line::Bool = true
+    show_offset_line::Bool = true
+    show_drag_lines::Bool = true
+    plot_density::Int = 500
+
+    # Export Settings
+    export_folder::String = pwd()
+    export_density::Int = 100
+    export_true_stress::Bool = true
+    export_hardening::Bool = true
+    export_plot::Bool = true
+    export_delim::Char = ','
+
+    # Modal & Sub-editor States
+    import_modal::Union{Nothing, ImportModalState} = nothing
+    bezier_edit_active::Bool = false
+    bezier_state::Union{Nothing, BezierEditState} = nothing
+
+    # File drop queue (populated by GLFW drop callback)
+    dropped_files::Vector{String} = String[]
+end
+
+"""
+    active_dataset(state::AppState) -> Union{Nothing, CurveDataset}
+
+Return the currently selected `CurveDataset`, or `nothing` if `datasets` is empty.
+"""
+function active_dataset(state::AppState)
+    isempty(state.datasets) && return nothing
+    idx = clamp(state.active_dataset_idx, 1, length(state.datasets))
+    return state.datasets[idx]
+end
+
+"""
+    recompute_dataset!(ds::CurveDataset)
+
+Incrementally recompute true stress, Young's modulus, hardening portion,
+and hardening fit for `ds` according to its dirty flags.
+"""
+function recompute_dataset!(ds::CurveDataset)
+    if ds.dirty_true_stress
+        bd = (; strain = ds.base_strain, stress = ds.base_stress)
+        if ds.toein > 0
+            bd = toein_compensate(bd;
+                cut_strain = ds.toein,
+                elastic_strain_end = ds.max_elastic_range,
+                e_modulus = ds.is_fixed_modulus ? ds.e_modulus : nothing)
+        end
+        ts = ds.is_true_stress ? bd : engineering_to_true(bd)
+        if ds.cutoff > 0
+            ts = cutoff(ts, ds.cutoff)
+        end
+        ds.true_strain = collect(Float64, ts.strain)
+        ds.true_stress = collect(Float64, ts.stress)
+
+        ds.dirty_true_stress = false
+        ds.dirty_modulus = true
+        ds.dirty_hardening_portion = true
+    end
+
+    if ds.dirty_modulus
+        if !ds.is_fixed_modulus && length(ds.true_strain) >= 2
+            ds.e_modulus = get_modulus((; strain = ds.true_strain, stress = ds.true_stress);
+                                       max_strain = ds.max_elastic_range)
+        end
+        ds.dirty_modulus = false
+        ds.dirty_hardening_portion = true
+    end
+
+    if ds.dirty_hardening_portion
+        if length(ds.true_strain) >= 2
+            hp = get_hardening_portion((; strain = ds.true_strain, stress = ds.true_stress),
+                                       ds.e_modulus;
+                                       offset = ds.hardening_offset)
+            ds.hard_strain = collect(Float64, hp.strain)
+            ds.hard_stress = collect(Float64, hp.stress)
+            ds.max_plastic_strain = max(ds.max_plastic_strain, last(ds.hard_strain))
+        else
+            ds.hard_strain = Float64[]
+            ds.hard_stress = Float64[]
+        end
+        ds.dirty_hardening_portion = false
+        ds.dirty_fit = true
+    end
+
+    if ds.dirty_fit
+        if length(ds.hard_strain) >= 2
+            hp_data = (; strain = ds.hard_strain, stress = ds.hard_stress)
+            ds.hardening_fitter = make_interpolant(ds.hardening_interpolant, hp_data; alg = ds.alg)
+            ds.fit_status_text = "E = $(ds.e_modulus) MPa, " *
+                                 interpolant_label(ds.hardening_fitter, ds.hardening_interpolant)
+        else
+            ds.hardening_fitter = nothing
+            ds.fit_status_text = "Insufficient hardening points"
+        end
+        ds.dirty_fit = false
+    end
+
+    return ds
+end
+
+"""
+    update_dirty!(state::AppState)
+
+Recompute all datasets in `state` that have pending dirty flags.
+"""
+function update_dirty!(state::AppState)
+    for ds in state.datasets
+        if ds.dirty_true_stress || ds.dirty_modulus || ds.dirty_hardening_portion || ds.dirty_fit
+            recompute_dataset!(ds)
+        end
+    end
+    return nothing
+end

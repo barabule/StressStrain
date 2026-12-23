@@ -60,7 +60,7 @@
 
     #toein stuff
     cut = 1e-2
-    toein = SS.toein_compensate(data; cut)
+    toein = SS.toein_compensate(data; cut_strain = cut)
     @test issorted(toein.strain)
     @test first(toein.strain) ≈ 0 && first(toein.stress) ≈ 0 #after toein operation, stress strain should start at 0
 
@@ -70,5 +70,22 @@
     ncut = length(data.strain) - nl
     @test all(data.strain[1:ncut] .< cut) #strain before cut should be < cut
 
+end
+
+@testset "State Pipeline" begin
+    strain = collect(LinRange(0.0, 0.1, 50))
+    stress = @. 100.0 * strain^0.16
+    ds = SS.CurveDataset(; id = 1, raw_strain = strain, raw_stress = stress)
+    state = SS.AppState(; datasets = [ds])
+    SS.update_dirty!(state)
+
+    @test !ds.dirty_true_stress
+    @test !ds.dirty_modulus
+    @test !ds.dirty_hardening_portion
+    @test !ds.dirty_fit
+    @test !isempty(ds.true_strain)
+    @test !isempty(ds.hard_strain)
+    @test ds.hardening_fitter !== nothing
+    @test !isempty(ds.fit_status_text)
 end
         

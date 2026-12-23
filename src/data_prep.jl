@@ -255,9 +255,9 @@ function resample_curve(x, y, N::Integer=100;
                 QuadraticSpline, QuadraticInterpolation))
         interpolator = resampler(y, x)
         return (xi, interpolator.(xi))
-    elseif resampler == decimate #first ecimate, then interpolate
+    elseif resampler == decimate #first decimate, then interpolate
         xii, yii = decimate(x, y; tolerance)
-        return resample(xii, yii, N;resampler = LinearInterpolation)
+        return resample_curve(xii, yii, N; resampler = LinearInterpolation)
     elseif resampler == BSplineApprox
         interpolator = BSplineApprox(y, x, d, h, :ArcLen, :Average)
         # @info "BSplineApprox", "d=", d, "h=", h
