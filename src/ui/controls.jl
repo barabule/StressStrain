@@ -143,13 +143,17 @@ function render_left_panel!(state::AppState)
     return nothing
 end
 
+function _option_label(options, target, default_label::String)
+    idx = findfirst(p -> p[2] == target, options)
+    return idx === nothing ? default_label : options[idx][1]
+end
+
 function render_right_panel!(state::AppState)
     ds = active_dataset(state)
     ds === nothing && return nothing
 
     if CImGui.CollapsingHeader("True Stress & Resampling", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
-        curr_lbl = first(first(filter(p -> p[2] == ds.resampler, RESAMPLE_OPTIONS);
-                                default = ("Linear", LinearInterpolation)))
+        curr_lbl = _option_label(RESAMPLE_OPTIONS, ds.resampler, "Linear")
         if CImGui.BeginCombo("Resampler", curr_lbl)
             for (lbl, fn) in RESAMPLE_OPTIONS
                 is_sel = (ds.resampler == fn)
@@ -234,7 +238,7 @@ function render_right_panel!(state::AppState)
 
         er_max = isempty(ds.true_strain) ? 0.1f0 : Cfloat(max(last(ds.true_strain) * 0.5, 1e-3))
         er_ref = Ref{Cfloat}(Cfloat(ds.max_elastic_range))
-        if CImGui.SliderFloat("Elastic Range", er_ref, 1e-5f0, er_max, "%.5f")
+        if CImGui.SliderFloat("Elastic Range", er_ref, 1f-5, er_max, "%.5f")
             ds.max_elastic_range = Float64(er_ref[])
             ds.dirty_modulus = true
         end
@@ -247,8 +251,7 @@ function render_right_panel!(state::AppState)
     end
 
     if CImGui.CollapsingHeader("Hardening Fit", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
-        fit_lbl = first(first(filter(p -> p[2] == ds.hardening_interpolant, FIT_OPTIONS);
-                              default = ("Swift", Swift)))
+        fit_lbl = _option_label(FIT_OPTIONS, ds.hardening_interpolant, "Swift")
         if CImGui.BeginCombo("Method", fit_lbl)
             for (lbl, fn) in FIT_OPTIONS
                 if CImGui.Selectable(lbl, ds.hardening_interpolant == fn)

@@ -154,7 +154,7 @@ function render_frame!(state::AppState)
     update_dirty!(state)
     render_menu_bar!(state)
 
-    viewport = CImGui.GetMainViewport()
+    viewport = unsafe_load(CImGui.GetMainViewport())
     CImGui.SetNextWindowPos(viewport.WorkPos)
     CImGui.SetNextWindowSize(viewport.WorkSize)
 
@@ -164,19 +164,19 @@ function render_frame!(state::AppState)
             CImGui.ImGuiWindowFlags_NoBringToFrontOnFocus
 
     if CImGui.Begin("StressStrain Main", C_NULL, flags)
-        if CImGui.BeginChild("LeftPanel", CImGui.ImVec2(250, -30), true)
+        if CImGui.BeginChild("LeftPanel", CImGui.ImVec2(250, -30), CImGui.ImGuiChildFlags_Borders)
             render_left_panel!(state)
         end
         CImGui.EndChild()
 
         CImGui.SameLine()
-        if CImGui.BeginChild("CenterPlot", CImGui.ImVec2(-320, -30), false)
+        if CImGui.BeginChild("CenterPlot", CImGui.ImVec2(-320, -30), CImGui.ImGuiChildFlags_None)
             render_plot!(state)
         end
         CImGui.EndChild()
 
         CImGui.SameLine()
-        if CImGui.BeginChild("RightPanel", CImGui.ImVec2(0, -30), true)
+        if CImGui.BeginChild("RightPanel", CImGui.ImVec2(0, -30), CImGui.ImGuiChildFlags_Borders)
             render_right_panel!(state)
         end
         CImGui.EndChild()
