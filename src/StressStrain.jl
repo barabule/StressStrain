@@ -7,6 +7,7 @@ using CImGui
 using ImPlot
 using GLFW
 using ModernGL
+using NativeFileDialog
 
 include("data_prep.jl")
 include("hardening_laws.jl")

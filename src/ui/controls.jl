@@ -48,6 +48,11 @@ const _VIEW_TOGGLES = (
 function render_menu_bar!(state::AppState)
     if CImGui.BeginMainMenuBar()
         if CImGui.BeginMenu("File")
+            if CImGui.MenuItem("Load File...")
+                path = NativeFileDialog.pick_file(; filterlist = "csv,txt,dat")
+                _force_c_locale!()
+                !isempty(path) && open_import_modal!(state, path)
+            end
             if CImGui.MenuItem("Export All Curves")
                 for ds in state.datasets
                     export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
@@ -87,7 +92,7 @@ function render_menu_bar!(state::AppState)
     return nothing
 end
 
-const _IMPORT_PATH_BUF = Ref("")
+const _EXPORT_STATUS = Ref("")
 
 function render_left_panel!(state::AppState)
     CImGui.Text("Material Overview")
@@ -113,10 +118,12 @@ function render_left_panel!(state::AppState)
     end
 
     CImGui.Separator()
-    pchanged, new_path = _input_text_string("File Path", _IMPORT_PATH_BUF[])
-    pchanged && (_IMPORT_PATH_BUF[] = new_path)
-    if CImGui.Button("Load CSV/TXT")
-        open_import_modal!(state, strip(_IMPORT_PATH_BUF[]))
+    if CImGui.Button("Load File...")
+        path = NativeFileDialog.pick_file(; filterlist = "csv,txt,dat")
+        _force_c_locale!()
+        if !isempty(path)
+            open_import_modal!(state, path)
+        end
     end
 
     ds = active_dataset(state)
@@ -133,7 +140,8 @@ function render_left_panel!(state::AppState)
         nchanged && (ds.name = nname)
 
         sr_ref = Ref{Cdouble}(ds.strain_rate)
-        if CImGui.InputDouble("Strain Rate [1/s]", sr_ref, 0.0, 0.0, "%.4g")
+        if CImGui.InputDouble("Strain Rate [1/s]", sr_ref, 0.0, 0.0, "%.4g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             ds.strain_rate = max(1e-12, sr_ref[])
         end
 
@@ -241,7 +249,8 @@ function render_right_panel!(state::AppState)
         end
 
         e_ref = Ref{Cdouble}(ds.e_modulus)
-        if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g")
+        if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             if e_ref[] > 0
                 ds.e_modulus = e_ref[]
                 ds.is_fixed_modulus = true
@@ -276,7 +285,8 @@ function render_right_panel!(state::AppState)
         end
 
         mps_ref = Ref{Cdouble}(ds.max_plastic_strain)
-        if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g")
+        if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             min_ep = isempty(ds.hard_strain) ? 0.0 : last(ds.hard_strain)
             ds.max_plastic_strain = max(min_ep, mps_ref[])
         end
@@ -318,6 +328,11 @@ function render_right_panel!(state::AppState)
     if CImGui.CollapsingHeader("Export")
         fchanged, new_folder = _input_text_string("Folder", state.export_folder)
         fchanged && (state.export_folder = new_folder)
+        if CImGui.Button("Browse Folder...")
+            picked = NativeFileDialog.pick_folder(state.export_folder)
+            _force_c_locale!()
+            !isempty(picked) && (state.export_folder = picked)
+        end
 
         ed_ref = Ref{Cint}(state.export_density)
         if CImGui.InputInt("Samples", ed_ref)
@@ -330,20 +345,38 @@ function render_right_panel!(state::AppState)
         CImGui.Checkbox("Export Hardening", eh_ref) && (state.export_hardening = eh_ref[])
 
         if CImGui.Button("Export Active")
-            export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
-                               export_true = state.export_true_stress,
-                               export_hardening = state.export_hardening)
+            try
+                export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
+                                   export_true = state.export_true_stress,
+                                   export_hardening = state.export_hardening)
+                _EXPORT_STATUS[] = "Exported $(ds.name) to $(state.export_folder)"
+            catch e
+                _EXPORT_STATUS[] = "Export failed: $e"
+            end
         end
         CImGui.SameLine()
         if CImGui.Button("Export All")
-            for d in state.datasets
-                export_dataset_csv(d, state.export_folder, state.export_density, state.export_delim;
-                                   export_true = state.export_true_stress,
-                                   export_hardening = state.export_hardening)
+            try
+                for d in state.datasets
+                    export_dataset_csv(d, state.export_folder, state.export_density, state.export_delim;
+                                       export_true = state.export_true_stress,
+                                       export_hardening = state.export_hardening)
+                end
+                _EXPORT_STATUS[] = "Exported $(length(state.datasets)) curve(s) to $(state.export_folder)"
+            catch e
+                _EXPORT_STATUS[] = "Export failed: $e"
             end
         end
         if CImGui.Button("Export Material Card (Multi-Rate)")
-            export_multirate_card(state)
+            try
+                outpath = export_multirate_card(state)
+                _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
+            catch e
+                _EXPORT_STATUS[] = "Card export failed: $e"
+            end
+        end
+        if !isempty(_EXPORT_STATUS[])
+            CImGui.TextWrapped(_EXPORT_STATUS[])
         end
     end
     return nothing

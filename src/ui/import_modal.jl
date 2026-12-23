@@ -113,16 +113,19 @@ function render_import_modal!(state::AppState)
 
         sm_ref = Ref{Cdouble}(im.strain_mult)
         ym_ref = Ref{Cdouble}(im.stress_mult)
-        if CImGui.InputDouble("Strain Multiplier", sm_ref, 0.0, 0.0, "%.6g")
+        if CImGui.InputDouble("Strain Multiplier", sm_ref, 0.0, 0.0, "%.6g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             sm_ref[] != 0.0 && (im.strain_mult = sm_ref[]; changed = true)
         end
-        if CImGui.InputDouble("Stress Multiplier", ym_ref, 0.0, 0.0, "%.6g")
+        if CImGui.InputDouble("Stress Multiplier", ym_ref, 0.0, 0.0, "%.6g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             ym_ref[] != 0.0 && (im.stress_mult = ym_ref[]; changed = true)
         end
         changed && update_import_preview!(im)
 
         sr_ref = Ref{Cdouble}(im.strain_rate)
-        if CImGui.InputDouble("Strain Rate [1/s]", sr_ref, 0.0, 0.0, "%.4g")
+        if CImGui.InputDouble("Strain Rate [1/s]", sr_ref, 0.0, 0.0, "%.4g",
+                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
             im.strain_rate = max(1e-12, sr_ref[])
         end
 

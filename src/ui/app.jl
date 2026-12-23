@@ -225,6 +225,13 @@ end
 Launch the interactive CImGui + ImPlot StressStrain GUI.
 When `precompile_run = true`, runs state initialization headlessly without opening a window.
 """
+function _force_c_locale!()
+    @static if Sys.islinux() || Sys.isapple()
+        ccall(:setlocale, Ptr{Cchar}, (Cint, Cstring), 1, "C")
+    end
+    return nothing
+end
+
 function _load_ui_font!()
     candidates = (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -263,6 +270,7 @@ function launch_gui(data = nothing;
                   window_title = window_title,
                   on_exit = () -> ImPlot.DestroyContext(p_ctx)) do
         if !drop_registered[]
+            _force_c_locale!()
             win = CImGui.current_window()
             if win !== nothing
                 GLFW.SetDropCallback(win, (_, paths) -> append!(state.dropped_files, paths))
