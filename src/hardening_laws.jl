@@ -211,6 +211,40 @@ end
 (f::FittedHardeningCurve)(t::Real) = f.func(t, f.pmin)
 (f::FittedHardeningCurve)(t::AbstractArray) = f.func(t, f.pmin)
 
+"""
+    FittedSplineHardening{F, I}
+
+Callable wrapper around a spline/interpolation hardening curve whose knot
+values `y_knots` at evenly spaced `x_knots` were optimized against data.
+"""
+struct FittedSplineHardening{F, I}
+    func::F
+    itp::I
+    x_knots::Vector{Float64}
+    y_knots::Vector{Float64}
+    x_last::Float64
+    y_last::Float64
+    end_slope::Float64
+end
+
+function FittedSplineHardening(func, itp, x_knots::Vector{Float64}, y_knots::Vector{Float64})
+    x_last = last(x_knots)
+    y_last = Float64(itp(x_last))
+    end_slope = max(0.0, Float64(DataInterpolations.derivative(itp, x_last)))
+    return FittedSplineHardening{typeof(func), typeof(itp)}(func, itp, x_knots, y_knots, x_last, y_last, end_slope)
+end
+
+function (f::FittedSplineHardening)(t::Real)
+    t > f.x_last && return f.y_last + f.end_slope * (t - f.x_last)
+    return f.itp(t)
+end
+(f::FittedSplineHardening)(t::AbstractArray) = f.(t)
+
+function interpolant_label(interpolant::FittedSplineHardening, func; sigdigits = 3)
+    sy = round(interpolant(0.0); sigdigits)
+    return "σy = $sy MPa, $(nameof(func)) ($(length(interpolant.x_knots)) pts)"
+end
+
 const PARAMETRIC_HARDENING_LAWS = (
     Bilinear,
     Swift,
@@ -219,6 +253,68 @@ const PARAMETRIC_HARDENING_LAWS = (
     StoughtonYoon,
     SwiftVoce,
 )
+
+const SPLINE_HARDENING_LAWS = (
+    LinearInterpolation,
+    AkimaInterpolation,
+    PCHIPInterpolation,
+    BSplineApprox,
+    CubicSpline,
+)
+
+function _build_spline(func, y_knots::AbstractVector{<:Real}, x_knots::AbstractVector{<:Real})
+    yk = collect(Float64, y_knots)
+    xk = collect(Float64, x_knots)
+    if func == BSplineApprox
+        n = length(xk)
+        d = min(3, n - 1)
+        h = min(4, n)
+        return BSplineApprox(yk, xk, d, h, :ArcLen, :Average; extrapolation = ExtrapolationType.Linear)
+    else
+        return func(yk, xk; extrapolation = ExtrapolationType.Linear)
+    end
+end
+
+function _init_spline_knots(data, n_pts::Int, enforce_monotonicity::Bool)
+    n_pts = max(3, n_pts)
+    eps = Float64.(data.strain)
+    sig = Float64.(data.stress)
+    x_knots = collect(LinRange(0.0, maximum(eps), n_pts))
+    init_itp = LinearInterpolation(sig, eps; extrapolation = ExtrapolationType.Linear)
+    y_init = max.(0.0, Float64.(init_itp.(x_knots)))
+    if enforce_monotonicity
+        for i in 2:n_pts
+            y_init[i] = max(y_init[i], y_init[i - 1] + 1e-3)
+        end
+    end
+    return (x_knots, y_init)
+end
+
+function _unpack_spline_y(p::AbstractVector{<:Real}, enforce_monotonicity::Bool)
+    if enforce_monotonicity
+        y = Vector{Float64}(undef, length(p))
+        y[1] = max(0.0, p[1])
+        for i in 2:length(p)
+            y[i] = y[i - 1] + max(0.0, p[i])
+        end
+        return y
+    else
+        return max.(0.0, Float64.(p))
+    end
+end
+
+function _pack_spline_y(y_init::AbstractVector{<:Real}, enforce_monotonicity::Bool)
+    if enforce_monotonicity
+        p = Vector{Float64}(undef, length(y_init))
+        p[1] = max(0.0, y_init[1])
+        for i in 2:length(y_init)
+            p[i] = max(1e-4, y_init[i] - y_init[i - 1])
+        end
+        return (p, zeros(length(p)))
+    else
+        return (collect(Float64, y_init), zeros(length(y_init)))
+    end
+end
 
 function _law_initial_and_bounds(func, strain, stress)
     s0 = isempty(stress) ? 50.0 : Float64(first(stress))
@@ -317,8 +413,41 @@ function fit_constrained_hardening(func, data;
                                    max_plastic_strain::Union{Nothing, Real} = nothing,
                                    enforce_monotonicity::Bool = true,
                                    inflection_penalty::Float64 = 0.0,
+                                   spline_num_pts::Int = 5,
                                    maxiter::Int = 1500)
-    if !(func in PARAMETRIC_HARDENING_LAWS)
+    if func in SPLINE_HARDENING_LAWS
+        eps = Float64.(data.strain)
+        sig = Float64.(data.stress)
+        x_knots, y_init = _init_spline_knots(data, spline_num_pts, enforce_monotonicity)
+        p0, lb = _pack_spline_y(y_init, enforce_monotonicity)
+        emax = isnothing(max_plastic_strain) ? maximum(eps) : max(maximum(eps), Float64(max_plastic_strain))
+        eval_grid = collect(LinRange(0.0, emax, 60))
+
+        function spline_objective(p)
+            any(p .< lb) && return 1e18 + sum(abs2, min.(0.0, p .- lb)) * 1e12
+            yk = _unpack_spline_y(p, enforce_monotonicity)
+            itp = _build_spline(func, yk, x_knots)
+            pred_data = itp.(eps)
+            loss = sum(abs2, pred_data .- sig) / length(eps)
+
+            if enforce_monotonicity || inflection_penalty > 0.0
+                pred_grid = itp.(eval_grid)
+                if enforce_monotonicity
+                    loss += 1e6 * sum(abs2, max.(0.0, -diff(pred_grid)))
+                end
+                if inflection_penalty > 0.0
+                    loss += inflection_penalty * sum(abs2, diff(diff(pred_grid)))
+                end
+            end
+            return loss
+        end
+
+        res = Optim.optimize(spline_objective, p0, NelderMead(), Optim.Options(iterations = maxiter))
+        p_opt = max.(Optim.minimizer(res), lb)
+        y_opt = _unpack_spline_y(p_opt, enforce_monotonicity)
+        itp_opt = _build_spline(func, y_opt, x_knots)
+        return FittedSplineHardening(func, itp_opt, x_knots, y_opt)
+    elseif !(func in PARAMETRIC_HARDENING_LAWS)
         return make_interpolant(func, data)
     end
 
@@ -376,22 +505,25 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
                               enforce_monotonicity::Bool = true,
                               enforce_non_crossing::Bool = true,
                               inflection_penalty::Float64 = 0.0,
+                              spline_num_pts::AbstractVector{Int} = fill(5, length(datas)),
                               min_rate_gap::Float64 = 1e-3,
                               maxiter::Int = 2500)
     n = length(datas)
-    @assert n == length(funcs) == length(rates)
+    @assert n == length(funcs) == length(rates) == length(spline_num_pts)
 
-    # Fallback to individual constrained fits if any curve is non-parametric
-    if any(f -> !(f in PARAMETRIC_HARDENING_LAWS), funcs)
+    is_supported = f -> (f in PARAMETRIC_HARDENING_LAWS) || (f in SPLINE_HARDENING_LAWS)
+    if any(!is_supported, funcs)
         return [fit_constrained_hardening(funcs[i], datas[i];
                                            max_plastic_strain,
                                            enforce_monotonicity,
-                                           inflection_penalty) for i in 1:n]
+                                           inflection_penalty,
+                                           spline_num_pts = spline_num_pts[i]) for i in 1:n]
     end
 
     order = sortperm(rates)
     p0_blocks = Vector{Vector{Float64}}(undef, n)
     lb_blocks = Vector{Vector{Float64}}(undef, n)
+    x_knots_list = Vector{Vector{Float64}}(undef, n)
     offsets = Vector{Int}(undef, n)
     total_params = 0
 
@@ -399,10 +531,19 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
         single = fit_constrained_hardening(funcs[i], datas[i];
                                            max_plastic_strain,
                                            enforce_monotonicity,
-                                           inflection_penalty)
-        _, lb = _law_initial_and_bounds(funcs[i], datas[i].strain, datas[i].stress)
-        p0_blocks[i] = max.(Float64.(single.pmin), lb .+ 1e-8)
-        lb_blocks[i] = lb
+                                           inflection_penalty,
+                                           spline_num_pts = spline_num_pts[i])
+        if funcs[i] in SPLINE_HARDENING_LAWS
+            x_knots_list[i] = single.x_knots
+            p0_i, lb = _pack_spline_y(single.y_knots, enforce_monotonicity)
+            p0_blocks[i] = p0_i
+            lb_blocks[i] = lb
+        else
+            x_knots_list[i] = Float64[]
+            _, lb = _law_initial_and_bounds(funcs[i], datas[i].strain, datas[i].stress)
+            p0_blocks[i] = max.(Float64.(single.pmin), lb .+ 1e-8)
+            lb_blocks[i] = lb
+        end
         offsets[i] = total_params
         total_params += length(lb)
     end
@@ -423,10 +564,18 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
             pi = view(p, (offsets[i] + 1):(offsets[i] + len))
             eps_i = datas[i].strain
             sig_i = datas[i].stress
-            pred_i = funcs[i](eps_i, pi)
-            loss += sum(abs2, pred_i .- sig_i) / length(eps_i)
 
-            ge = funcs[i](eval_grid, pi)
+            if funcs[i] in SPLINE_HARDENING_LAWS
+                yk = _unpack_spline_y(pi, enforce_monotonicity)
+                itp = _build_spline(funcs[i], yk, x_knots_list[i])
+                pred_i = itp.(eps_i)
+                ge = Float64.(itp.(eval_grid))
+            else
+                pred_i = funcs[i](eps_i, pi)
+                ge = Float64.(funcs[i](eval_grid, pi))
+            end
+
+            loss += sum(abs2, pred_i .- sig_i) / length(eps_i)
             grid_evals[i] = ge
 
             if enforce_monotonicity
@@ -455,6 +604,12 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
     return [begin
         len = length(lb_blocks[i])
         pi = collect(Float64, view(p_opt, (offsets[i] + 1):(offsets[i] + len)))
-        FittedHardeningCurve(funcs[i], pi)
+        if funcs[i] in SPLINE_HARDENING_LAWS
+            yk = _unpack_spline_y(pi, enforce_monotonicity)
+            itp = _build_spline(funcs[i], yk, x_knots_list[i])
+            FittedSplineHardening(funcs[i], itp, x_knots_list[i], yk)
+        else
+            FittedHardeningCurve(funcs[i], pi)
+        end
     end for i in 1:n]
 end

@@ -45,6 +45,7 @@ Base.@kwdef mutable struct CurveDataset
     alg::Any = NelderMead()
     fit_status_text::String = ""
     max_plastic_strain::Float64 = 0.1
+    spline_num_pts::Int = 5
     is_monotonic::Bool = true
     inflection_count::Int = 0
 
@@ -204,13 +205,14 @@ function recompute_dataset!(ds::CurveDataset;
     if ds.dirty_fit
         if length(ds.hard_strain) >= 2
             hp_data = (; strain = ds.hard_strain, stress = ds.hard_stress)
-            if (enforce_monotonicity || inflection_penalty > 0.0) &&
-               (ds.hardening_interpolant in PARAMETRIC_HARDENING_LAWS)
+            if (ds.hardening_interpolant in PARAMETRIC_HARDENING_LAWS) ||
+               (ds.hardening_interpolant in SPLINE_HARDENING_LAWS)
                 ds.hardening_fitter = fit_constrained_hardening(
                     ds.hardening_interpolant, hp_data;
                     max_plastic_strain = ds.max_plastic_strain,
                     enforce_monotonicity = enforce_monotonicity,
                     inflection_penalty = inflection_penalty,
+                    spline_num_pts = ds.spline_num_pts,
                 )
             else
                 ds.hardening_fitter = make_interpolant(ds.hardening_interpolant, hp_data; alg = ds.alg)
@@ -296,6 +298,7 @@ function update_dirty!(state::AppState)
                 enforce_monotonicity = state.enforce_monotonicity,
                 enforce_non_crossing = state.enforce_non_crossing,
                 inflection_penalty = state.inflection_penalty,
+                spline_num_pts = [d.spline_num_pts for d in joint_ds],
             )
             for (d, fit) in zip(joint_ds, fitters)
                 d.hardening_fitter = fit

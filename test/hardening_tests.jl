@@ -188,5 +188,53 @@ end
     ds1.dirty_true_stress = true
     SS.update_dirty!(state)
     @test isfinite(ds1.e_modulus) && ds1.e_modulus > 0
+
+    # Spline knot-optimization (PCHIP / Akima) with evenly spaced points & monotonicity
+    noisy_s = @. 150.0 * (0.005 + ep)^0.20 + 3.0 * sin(40.0 * ep)
+    sp_data = (; strain = ep, stress = noisy_s)
+    pchip_fit = SS.fit_constrained_hardening(PCHIPInterpolation, sp_data;
+                                             enforce_monotonicity = true,
+                                             spline_num_pts = 5)
+    @test pchip_fit isa SS.FittedSplineHardening
+    @test length(pchip_fit.x_knots) == 5
+    @test issorted(pchip_fit.y_knots)
+    mono_pchip, _ = SS.check_monotonicity(pchip_fit, ep)
+    @test mono_pchip
+
+    akima_fit = SS.fit_constrained_hardening(AkimaInterpolation, sp_data;
+                                             enforce_monotonicity = true,
+                                             spline_num_pts = 6)
+    @test length(akima_fit.x_knots) == 6
+    mono_akima, _ = SS.check_monotonicity(akima_fit, ep)
+    @test mono_akima
+
+    # Joint multi-rate spline fitting (non-crossing)
+    ds_sp1 = SS.CurveDataset(; id = 3, name = "SP_QS", strain_rate = 1e-3,
+                             is_true_stress = true,
+                             raw_strain = ep .+ (s_lo ./ 200_000.0), raw_stress = s_lo,
+                             hardening_interpolant = PCHIPInterpolation,
+                             spline_num_pts = 5)
+    ds_sp2 = SS.CurveDataset(; id = 4, name = "SP_HR", strain_rate = 100.0,
+                             is_true_stress = true,
+                             raw_strain = ep .+ (s_hi ./ 200_000.0), raw_stress = s_hi,
+                             hardening_interpolant = PCHIPInterpolation,
+                             spline_num_pts = 5)
+    sp_state = SS.AppState(;
+        datasets = [ds_sp1, ds_sp2],
+        joint_fit_mode = true,
+        enforce_monotonicity = true,
+        enforce_non_crossing = true,
+    )
+    SS.update_dirty!(sp_state)
+    @test ds_sp1.is_monotonic && ds_sp2.is_monotonic
+    @test sp_state.rate_ordering_ok
+
+    # Extrapolation end-slope clamping to [0, Inf) for non-parametric curves
+    dip_x = collect(LinRange(0.0, 0.2, 5))
+    dip_y = [50.0, 70.0, 80.0, 85.0, 75.0]
+    dip_itp = LinearInterpolation(dip_y, dip_x; extrapolation = ExtrapolationType.Linear)
+    dip_fit = SS.FittedSplineHardening(LinearInterpolation, dip_itp, dip_x, dip_y)
+    @test dip_fit.end_slope == 0.0
+    @test dip_fit(0.4) == dip_fit(0.2)
 end
         

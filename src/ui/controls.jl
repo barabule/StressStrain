@@ -284,6 +284,14 @@ function render_right_panel!(state::AppState)
             CImGui.EndCombo()
         end
 
+        if ds.hardening_interpolant in SPLINE_HARDENING_LAWS
+            sp_ref = Ref{Cint}(ds.spline_num_pts)
+            if CImGui.SliderInt("Spline Points", sp_ref, 3, 25)
+                ds.spline_num_pts = Int(sp_ref[])
+                ds.dirty_fit = true
+            end
+        end
+
         mps_ref = Ref{Cdouble}(ds.max_plastic_strain)
         if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g",
                               CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
