@@ -272,5 +272,5 @@ function launch_gui(data = nothing;
         render_frame!(state)
     end
 
-    return state
+    return nothing
 end
