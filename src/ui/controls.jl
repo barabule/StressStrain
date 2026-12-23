@@ -1,14 +1,14 @@
 const FIT_OPTIONS = [
-    ("Linear", LinearInterpolation),
-    ("Akima", AkimaInterpolation),
-    ("BSplineApprox", BSplineApprox),
-    ("PCHIP", PCHIPInterpolation),
-    ("Bilinear", Bilinear),
     ("Swift", Swift),
     ("Voce", Voce),
     ("HockettSherby", HockettSherby),
     ("StoughtonYoon", StoughtonYoon),
     ("Swift+Voce", SwiftVoce),
+    ("Linear", LinearInterpolation),
+    ("Akima", AkimaInterpolation),
+    ("BSplineApprox", BSplineApprox),
+    ("PCHIP", PCHIPInterpolation),
+    ("Bilinear", Bilinear),
 ]
 
 const RESAMPLE_OPTIONS = [
