@@ -116,6 +116,7 @@ Base.@kwdef mutable struct AppState
     show_modulus_line::Bool = true
     show_offset_line::Bool = true
     show_drag_lines::Bool = true
+    show_drag_line_labels::Bool = true
     plot_density::Int = 500
 
     # Export Settings

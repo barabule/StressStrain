@@ -117,25 +117,41 @@ function render_plot!(state::AppState)
                 end
             end
 
-            if state.show_drag_lines && !isempty(active_ds.base_strain)
+            if state.show_drag_lines && length(active_ds.base_strain) >= 2
                 max_base = last(active_ds.base_strain)
+                min_gap = max(1e-4, 0.01 * max_base)
 
                 toe_ref = Ref{Cdouble}(active_ds.toein)
                 if ImPlot.DragLineX(1, toe_ref, CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.85f0), 1.5f0)
-                    active_ds.toein = clamp(toe_ref[], 0.0, max(0.0, active_ds.cutoff - 1e-6))
+                    active_ds.toein = clamp(toe_ref[], 0.0, max(0.0, active_ds.cutoff - min_gap))
                     active_ds.dirty_true_stress = true
                 end
 
                 el_ref = Ref{Cdouble}(active_ds.max_elastic_range)
                 if ImPlot.DragLineX(2, el_ref, CImGui.ImVec4(0.15f0, 0.7f0, 0.2f0, 0.85f0), 1.5f0)
-                    active_ds.max_elastic_range = clamp(el_ref[], 1e-5, max_base)
+                    active_ds.max_elastic_range = clamp(el_ref[], 1e-5, max(1e-5, active_ds.cutoff))
                     active_ds.dirty_modulus = true
                 end
 
                 cut_ref = Ref{Cdouble}(active_ds.cutoff)
                 if ImPlot.DragLineX(3, cut_ref, CImGui.ImVec4(0.85f0, 0.15f0, 0.15f0, 0.85f0), 1.5f0)
-                    active_ds.cutoff = clamp(cut_ref[], active_ds.toein + 1e-6, max_base * 1.1)
+                    active_ds.cutoff = clamp(cut_ref[], active_ds.toein + min_gap, max_base * 1.1)
                     active_ds.dirty_true_stress = true
+                end
+
+                if state.show_drag_line_labels
+                    lims = ImPlot.GetPlotLimits()
+                    y_span = lims.Y.Max - lims.Y.Min
+                    y_toe = lims.Y.Min + 0.94 * y_span
+                    y_el  = lims.Y.Min + 0.87 * y_span
+                    y_cut = lims.Y.Min + 0.92 * y_span
+
+                    ImPlot.PlotText("Toe-in", active_ds.toein, y_toe, CImGui.ImVec2(28, 0),
+                                    ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.9f0)))
+                    ImPlot.PlotText("Elastic range end", active_ds.max_elastic_range, y_el, CImGui.ImVec2(62, 0),
+                                    ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.12f0, 0.65f0, 0.18f0, 0.95f0)))
+                    ImPlot.PlotText("Cutoff strain", active_ds.cutoff, y_cut, CImGui.ImVec2(-52, 0),
+                                    ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.8f0, 0.15f0, 0.25f0, 0.95f0)))
                 end
             end
 

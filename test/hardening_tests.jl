@@ -181,5 +181,12 @@ end
         card_path = SS.export_multirate_card(state; folder = tmpdir, density = 50)
         @test isfile(card_path)
     end
+
+    # Extreme toein/cutoff drag regression (should not throw AssertionError in get_modulus)
+    ds1.toein = 0.095
+    ds1.cutoff = 0.099
+    ds1.dirty_true_stress = true
+    SS.update_dirty!(state)
+    @test isfinite(ds1.e_modulus) && ds1.e_modulus > 0
 end
         

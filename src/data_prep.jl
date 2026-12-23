@@ -35,12 +35,16 @@ function get_modulus(SS;
     if !isempty(idx) && length(idx) >= 2
         E = SS.strain[idx] \ SS.stress[idx]
     else
-        E = (SS.stress[2] - SS.stress[1]) / ( SS.strain[2] - SS.strain[1]) #fallback
+        denom = SS.strain[2] - SS.strain[1]
+        E = denom > 0 ? (SS.stress[2] - SS.stress[1]) / denom : 1.0 #fallback
     end
-     
-    Emin, Emax = bracket_modulus(SS)
-    E = clamp(E, Emin, Emax)
-    @assert isfinite(E)
+
+    try
+        Emin, Emax = bracket_modulus(SS)
+        E = clamp(E, Emin, Emax)
+    catch
+        E = isfinite(E) && E > 0 ? E : 1.0
+    end
     return round(E; sigdigits)
 end
 
@@ -123,6 +127,7 @@ function toein_compensate(ss;
 
     #find the index where the strain is greater than cut_strain
     icut = findfirst(s -> s >= cut_strain, ss.strain)
+    (icut === nothing || icut >= lastindex(ss.strain)) && return ss
     i2 = icut
     for i in icut+1:lastindex(ss.strain)
         

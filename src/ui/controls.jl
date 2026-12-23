@@ -42,6 +42,7 @@ const _VIEW_TOGGLES = (
     ("Modulus Line", :show_modulus_line),
     ("Offset Line", :show_offset_line),
     ("Interactive Drag Lines", :show_drag_lines),
+    ("Drag Line Labels", :show_drag_line_labels),
 )
 
 function render_menu_bar!(state::AppState)
