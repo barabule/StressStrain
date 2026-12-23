@@ -29,23 +29,34 @@ end
 """
     render_plot!(state::AppState)
 
-Render the 2D stress-strain and hardening curves using ImPlot.
+Render the 2D stress-strain and hardening curves, interactive drag lines,
+and inline Bézier editor using ImPlot.
 """
 function render_plot!(state::AppState)
     ImPlot.SetNextAxisLimitsX(0.0, 0.15, ImPlot.ImPlotCond_Once)
     ImPlot.SetNextAxisLimitsY(0.0, 150.0, ImPlot.ImPlotCond_Once)
 
-    plot_size = CImGui.ImVec2(-1, -30)
+    plot_size = CImGui.ImVec2(-1, -1)
     if ImPlot.BeginPlot(state.material_name, "True Strain [-]", "True Stress [MPa]", plot_size)
+        active_ds = active_dataset(state)
+
         for ds in state.datasets
             ds.visible || continue
 
             if state.show_raw && !isempty(ds.raw_strain)
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(0.6f0, 0.6f0, 0.6f0, 0.6f0),
+                    LineColor = CImGui.ImVec4(0.6f0, 0.6f0, 0.6f0, 0.55f0),
                     LineWeight = 1.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Raw)", ds.raw_strain, ds.raw_stress; spec)
+            end
+
+            if state.show_engineering && !ds.is_true_stress && !isempty(ds.base_strain)
+                spec = ImPlot.ImPlotSpec(;
+                    LineColor = CImGui.ImVec4(0.35f0, 0.35f0, 0.35f0, 0.5f0),
+                    LineWeight = 1.0f0,
+                )
+                ImPlot.PlotLine("$(ds.name) (Eng)", ds.base_strain, ds.base_stress; spec)
             end
 
             if state.show_true_stress && !isempty(ds.true_strain)
@@ -70,13 +81,65 @@ function render_plot!(state::AppState)
             if state.show_hardening_fit && ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
                 epi = collect(LinRange(0.0, ds.max_plastic_strain, state.plot_density))
                 ssi = collect(Float64, ds.hardening_fitter.(epi))
+                c = ds.color
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(0.05f0, 0.05f0, 0.05f0, 1.0f0),
+                    LineColor = CImGui.ImVec4(c[1] * 0.6f0, c[2] * 0.6f0, c[3] * 0.6f0, 1.0f0),
                     LineWeight = 2.5f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Fit)", epi, ssi; spec)
             end
         end
+
+        # Active dataset overlays: modulus line, offset line, interactive DragLineX, Bézier
+        if active_ds !== nothing && active_ds.visible
+            if state.show_modulus_line && active_ds.e_modulus > 0 && !isempty(active_ds.true_stress)
+                E = active_ds.e_modulus
+                smax = maximum(active_ds.true_stress)
+                tmax = min(last(active_ds.true_strain), smax / E)
+                tlin = [0.0, tmax]
+                slin = [0.0, E * tmax]
+                mod_spec = ImPlot.ImPlotSpec(;
+                    LineColor = CImGui.ImVec4(0.9f0, 0.2f0, 0.2f0, 0.8f0),
+                    LineWeight = 1.5f0,
+                )
+                ImPlot.PlotLine("E Modulus", tlin, slin; spec = mod_spec)
+
+                if state.show_offset_line
+                    off_spec = ImPlot.ImPlotSpec(;
+                        LineColor = CImGui.ImVec4(0.9f0, 0.2f0, 0.2f0, 0.35f0),
+                        LineWeight = 1.2f0,
+                    )
+                    ImPlot.PlotLine("Offset", tlin .+ active_ds.hardening_offset, slin; spec = off_spec)
+                end
+            end
+
+            if state.show_drag_lines && !isempty(active_ds.base_strain)
+                max_base = last(active_ds.base_strain)
+
+                toe_ref = Ref{Cdouble}(active_ds.toein)
+                if ImPlot.DragLineX(1, toe_ref, CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.85f0), 1.5f0)
+                    active_ds.toein = clamp(toe_ref[], 0.0, max(0.0, active_ds.cutoff - 1e-6))
+                    active_ds.dirty_true_stress = true
+                end
+
+                el_ref = Ref{Cdouble}(active_ds.max_elastic_range)
+                if ImPlot.DragLineX(2, el_ref, CImGui.ImVec4(0.15f0, 0.7f0, 0.2f0, 0.85f0), 1.5f0)
+                    active_ds.max_elastic_range = clamp(el_ref[], 1e-5, max_base)
+                    active_ds.dirty_modulus = true
+                end
+
+                cut_ref = Ref{Cdouble}(active_ds.cutoff)
+                if ImPlot.DragLineX(3, cut_ref, CImGui.ImVec4(0.85f0, 0.15f0, 0.15f0, 0.85f0), 1.5f0)
+                    active_ds.cutoff = clamp(cut_ref[], active_ds.toein + 1e-6, max_base * 1.1)
+                    active_ds.dirty_true_stress = true
+                end
+            end
+
+            if state.bezier_edit_active
+                render_bezier_overlay!(state, active_ds)
+            end
+        end
+
         ImPlot.EndPlot()
     end
     return nothing
@@ -89,6 +152,7 @@ Run incremental recomputation and draw one frame of the main CImGui window.
 """
 function render_frame!(state::AppState)
     update_dirty!(state)
+    render_menu_bar!(state)
 
     viewport = CImGui.GetMainViewport()
     CImGui.SetNextWindowPos(viewport.WorkPos)
@@ -96,23 +160,34 @@ function render_frame!(state::AppState)
 
     flags = CImGui.ImGuiWindowFlags_NoDecoration |
             CImGui.ImGuiWindowFlags_NoMove |
-            CImGui.ImGuiWindowFlags_NoSavedSettings
+            CImGui.ImGuiWindowFlags_NoSavedSettings |
+            CImGui.ImGuiWindowFlags_NoBringToFrontOnFocus
 
     if CImGui.Begin("StressStrain Main", C_NULL, flags)
-        CImGui.Text("StressStrain Fitter (Drop a CSV/TXT file to import)")
-        if !isempty(state.dropped_files)
-            CImGui.SameLine()
-            CImGui.TextColored(CImGui.ImVec4(0.2f0, 0.7f0, 0.2f0, 1.0f0),
-                                "| Queued drops: $(length(state.dropped_files))")
+        if CImGui.BeginChild("LeftPanel", CImGui.ImVec2(250, -30), true)
+            render_left_panel!(state)
         end
+        CImGui.EndChild()
 
-        render_plot!(state)
+        CImGui.SameLine()
+        if CImGui.BeginChild("CenterPlot", CImGui.ImVec2(-320, -30), false)
+            render_plot!(state)
+        end
+        CImGui.EndChild()
+
+        CImGui.SameLine()
+        if CImGui.BeginChild("RightPanel", CImGui.ImVec2(0, -30), true)
+            render_right_panel!(state)
+        end
+        CImGui.EndChild()
 
         ds = active_dataset(state)
         status = isnothing(ds) ? "No dataset loaded" : ds.fit_status_text
         CImGui.Text(status)
     end
     CImGui.End()
+
+    render_import_modal!(state)
     return nothing
 end
 
@@ -123,7 +198,7 @@ Launch the interactive CImGui + ImPlot StressStrain GUI.
 When `precompile_run = true`, runs state initialization headlessly without opening a window.
 """
 function launch_gui(data = nothing;
-                    window_size::Tuple{Int, Int} = (1280, 800),
+                    window_size::Tuple{Int, Int} = (1400, 860),
                     window_title::String = "StressStrain Fitter",
                     precompile_run::Bool = false)
     state = make_initial_state(data)

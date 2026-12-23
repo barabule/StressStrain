@@ -80,7 +80,7 @@ State for inline piecewise cubic Bézier curve editing on the main plot.
 """
 Base.@kwdef mutable struct BezierEditState
     dataset_id::Int
-    control_points::Vector{NTuple{2, Float64}}
+    control_points::Vector{SVector{2, Float64}}
     scale_strain::Float64 = 1.0
     scale_stress::Float64 = 1.0
     dragged_index::Union{Nothing, Int} = nothing

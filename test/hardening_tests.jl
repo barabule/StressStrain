@@ -93,4 +93,47 @@ end
     @test length(precomp_state.datasets) == 1
     @test !isempty(precomp_state.datasets[1].fit_status_text)
 end
+
+@testset "Bezier & Import & Export" begin
+    state = SS.make_initial_state()
+    ds = SS.active_dataset(state)
+    bs = SS.init_bezier_state(ds)
+    @test length(bs.control_points) == 4
+
+    SS.add_bezier_segment!(bs.control_points, SVector{2, Float64}(0.5, 0.5))
+    @test length(bs.control_points) == 7
+
+    SS.move_control_vertices!(bs.control_points, 4, SVector{2, Float64}(0.5, 0.6))
+    @test bs.control_points[4] == SVector{2, Float64}(0.5, 0.6)
+
+    SS.remove_bezier_segment!(bs.control_points, SVector{2, Float64}(0.5, 0.5))
+    @test length(bs.control_points) == 4
+
+    SS.apply_bezier_to_dataset!(ds, bs)
+    @test ds.dirty_true_stress
+    SS.update_dirty!(state)
+    @test !ds.dirty_true_stress
+    @test length(ds.base_strain) > 10
+
+    # Import modal & commit
+    csv_path = joinpath(@__DIR__, "..", "assets", "DC04_QS.csv")
+    if isfile(csv_path)
+        @test SS.open_import_modal!(state, csv_path)
+        @test state.import_modal !== nothing
+        SS.clean_import_data!(state.import_modal)
+        new_ds = SS.commit_import!(state, state.import_modal)
+        @test state.import_modal === nothing
+        @test length(state.datasets) == 2
+        @test state.active_dataset_idx == 2
+        SS.update_dirty!(state)
+        @test !isempty(new_ds.fit_status_text)
+    end
+
+    # CSV export
+    mktempdir() do tmpdir
+        SS.export_dataset_csv(ds, tmpdir, 50, ',')
+        @test isfile(joinpath(tmpdir, "$(ds.name)_hardening.csv"))
+        @test isfile(joinpath(tmpdir, "$(ds.name)_true_stress.csv"))
+    end
+end
         

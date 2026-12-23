@@ -1,0 +1,313 @@
+const FIT_OPTIONS = [
+    ("Linear", LinearInterpolation),
+    ("Akima", AkimaInterpolation),
+    ("BSplineApprox", BSplineApprox),
+    ("PCHIP", PCHIPInterpolation),
+    ("Bilinear", Bilinear),
+    ("Swift", Swift),
+    ("Voce", Voce),
+    ("HockettSherby", HockettSherby),
+    ("StoughtonYoon", StoughtonYoon),
+    ("Swift+Voce", SwiftVoce),
+]
+
+const RESAMPLE_OPTIONS = [
+    ("Linear", LinearInterpolation),
+    ("Hollomon", Hollomon),
+    ("CSplines", CubicSpline),
+    ("BSpline", BSplineApprox),
+    ("Quadratic", QuadraticSpline),
+    ("Akima", AkimaInterpolation),
+    ("Moving Average", moving_average),
+    ("Reg Smooth", RegularizationSmooth),
+    ("RambergOsgoodAlt", RamberOsgoodAlternativeReparametrized),
+]
+
+function _input_text_string(label::String, str::String; buf_size::Int = 256)
+    buf = Vector{UInt8}(undef, buf_size)
+    fill!(buf, 0x00)
+    ncopy = min(ncodeunits(str), buf_size - 1)
+    copyto!(buf, 1, codeunits(str), 1, ncopy)
+    changed = CImGui.InputText(label, pointer(buf), buf_size)
+    new_str = unsafe_string(pointer(buf))
+    return (changed, new_str)
+end
+
+function export_dataset_csv(ds::CurveDataset, folder::AbstractString, density::Int, delim::Char;
+                            export_true::Bool = true, export_hardening::Bool = true)
+    mkpath(folder)
+    if export_hardening && ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
+        tout = collect(LinRange(0.0, ds.max_plastic_strain, density))
+        sout = ds.hardening_fitter.(tout)
+        writedlm(joinpath(folder, "$(ds.name)_hardening.csv"), [tout sout], delim)
+    end
+    if export_true && !isempty(ds.true_strain)
+        writedlm(joinpath(folder, "$(ds.name)_true_stress.csv"),
+                 [ds.true_strain ds.true_stress], delim)
+    end
+    return nothing
+end
+
+function render_menu_bar!(state::AppState)
+    if CImGui.BeginMainMenuBar()
+        if CImGui.BeginMenu("File")
+            if CImGui.MenuItem("Export All Curves")
+                for ds in state.datasets
+                    export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
+                                       export_true = state.export_true_stress,
+                                       export_hardening = state.export_hardening)
+                end
+            end
+            CImGui.EndMenu()
+        end
+        if CImGui.BeginMenu("View")
+            for (lbl, fld) in (
+                ("Raw Data", :show_raw),
+                ("Engineering Data", :show_engineering),
+                ("True Stress", :show_true_stress),
+                ("Hardening Points", :show_hardening_points),
+                ("Hardening Fit", :show_hardening_fit),
+                ("Modulus Line", :show_modulus_line),
+                ("Offset Line", :show_offset_line),
+                ("Interactive Drag Lines", :show_drag_lines),
+            )
+                val_ref = Ref{Bool}(getfield(state, fld))
+                if CImGui.MenuItem(lbl, "", val_ref)
+                    setfield!(state, fld, val_ref[])
+                end
+            end
+            CImGui.EndMenu()
+        end
+        if CImGui.BeginMenu("Fitting")
+            for (lbl, fld) in (
+                ("Joint Multi-Rate Mode", :joint_fit_mode),
+                ("Enforce Monotonicity", :enforce_monotonicity),
+                ("Enforce Non-Crossing", :enforce_non_crossing),
+            )
+                val_ref = Ref{Bool}(getfield(state, fld))
+                if CImGui.MenuItem(lbl, "", val_ref)
+                    setfield!(state, fld, val_ref[])
+                    for ds in state.datasets
+                        ds.dirty_fit = true
+                    end
+                end
+            end
+            CImGui.EndMenu()
+        end
+        CImGui.EndMainMenuBar()
+    end
+    return nothing
+end
+
+const _IMPORT_PATH_BUF = Ref("")
+
+function render_left_panel!(state::AppState)
+    CImGui.Text("Material Overview")
+    changed, new_mat = _input_text_string("Material", state.material_name)
+    changed && (state.material_name = new_mat)
+
+    CImGui.Separator()
+    CImGui.Text("Loaded Curves ($(length(state.datasets)))")
+
+    for i in eachindex(state.datasets)
+        ds = state.datasets[i]
+        CImGui.PushID(ds.id)
+        vis_ref = Ref{Bool}(ds.visible)
+        if CImGui.Checkbox("##vis", vis_ref)
+            ds.visible = vis_ref[]
+        end
+        CImGui.SameLine()
+        label = "$(ds.name) ($(round(ds.strain_rate; sigdigits=2))/s)"
+        if CImGui.Selectable(label, i == state.active_dataset_idx)
+            state.active_dataset_idx = i
+        end
+        CImGui.PopID()
+    end
+
+    CImGui.Separator()
+    pchanged, new_path = _input_text_string("File Path", _IMPORT_PATH_BUF[])
+    pchanged && (_IMPORT_PATH_BUF[] = new_path)
+    if CImGui.Button("Load CSV/TXT")
+        open_import_modal!(state, strip(_IMPORT_PATH_BUF[]))
+    end
+
+    ds = active_dataset(state)
+    if ds !== nothing
+        CImGui.SameLine()
+        if CImGui.Button("Remove") && length(state.datasets) > 1
+            deleteat!(state.datasets, state.active_dataset_idx)
+            state.active_dataset_idx = clamp(state.active_dataset_idx, 1, length(state.datasets))
+        end
+
+        CImGui.Separator()
+        CImGui.Text("Active Curve")
+        nchanged, nname = _input_text_string("Name", ds.name)
+        nchanged && (ds.name = nname)
+
+        sr_ref = Ref{Cdouble}(ds.strain_rate)
+        if CImGui.InputDouble("Strain Rate [1/s]", sr_ref, 0.0, 0.0, "%.4g")
+            ds.strain_rate = max(1e-12, sr_ref[])
+        end
+
+        tt_ref = Ref{Bool}(ds.is_true_stress)
+        if CImGui.Checkbox("Data is true stress", tt_ref)
+            ds.is_true_stress = tt_ref[]
+            ds.dirty_true_stress = true
+        end
+    end
+    return nothing
+end
+
+function render_right_panel!(state::AppState)
+    ds = active_dataset(state)
+    ds === nothing && return nothing
+
+    if CImGui.CollapsingHeader("True Stress & Resampling", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
+        curr_lbl = first(first(filter(p -> p[2] == ds.resampler, RESAMPLE_OPTIONS);
+                                default = ("Linear", LinearInterpolation)))
+        if CImGui.BeginCombo("Resampler", curr_lbl)
+            for (lbl, fn) in RESAMPLE_OPTIONS
+                is_sel = (ds.resampler == fn)
+                if CImGui.Selectable(lbl, is_sel)
+                    ds.resampler = fn
+                end
+            end
+            CImGui.EndCombo()
+        end
+
+        if ds.resampler == BSplineApprox
+            deg_ref = Ref{Cint}(ds.bspline_degree)
+            if CImGui.SliderInt("BSpline Degree", deg_ref, 3, 10)
+                ds.bspline_degree = Int(deg_ref[])
+                ds.bspline_num_pts = max(ds.bspline_num_pts, ds.bspline_degree + 1)
+            end
+            npt_ref = Ref{Cint}(ds.bspline_num_pts)
+            if CImGui.SliderInt("BSpline Pts", npt_ref, ds.bspline_degree + 1, 100)
+                ds.bspline_num_pts = Int(npt_ref[])
+            end
+        end
+
+        den_ref = Ref{Cint}(ds.resample_density)
+        if CImGui.InputInt("Resample N", den_ref)
+            ds.resample_density = clamp(Int(den_ref[]), 2, 10_000)
+        end
+
+        if CImGui.Button("Resample")
+            xr, yr = resample_curve(ds.base_strain, ds.base_stress, ds.resample_density;
+                                    resampler = ds.resampler,
+                                    d = ds.bspline_degree,
+                                    h = ds.bspline_num_pts)
+            ds.base_strain = collect(Float64, xr)
+            ds.base_stress = collect(Float64, yr)
+            ds.dirty_true_stress = true
+        end
+        CImGui.SameLine()
+        if CImGui.Button("Reset Base")
+            ds.base_strain = copy(ds.raw_strain)
+            ds.base_stress = copy(ds.raw_stress)
+            ds.toein = 0.0
+            ds.cutoff = isempty(ds.raw_strain) ? 0.0 : last(ds.raw_strain)
+            ds.dirty_true_stress = true
+        end
+
+        # Inline Bézier Editing Toggle
+        if !state.bezier_edit_active
+            if CImGui.Button("Manual Bézier Edit")
+                state.bezier_state = init_bezier_state(ds)
+                state.bezier_edit_active = true
+            end
+        else
+            CImGui.TextColored(CImGui.ImVec4(0.95f0, 0.55f0, 0.1f0, 1.0f0),
+                               "Bézier Edit Active ('a' add, 'd' del)")
+            if CImGui.Button("Apply Bézier") && state.bezier_state !== nothing
+                apply_bezier_to_dataset!(ds, state.bezier_state)
+                state.bezier_edit_active = false
+                state.bezier_state = nothing
+            end
+            CImGui.SameLine()
+            if CImGui.Button("Cancel Bézier")
+                state.bezier_edit_active = false
+                state.bezier_state = nothing
+            end
+        end
+    end
+
+    if CImGui.CollapsingHeader("E-Modulus & Offset", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
+        fix_ref = Ref{Bool}(ds.is_fixed_modulus)
+        if CImGui.Checkbox("Fix Modulus", fix_ref)
+            ds.is_fixed_modulus = fix_ref[]
+        end
+
+        e_ref = Ref{Cdouble}(ds.e_modulus)
+        if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g")
+            if e_ref[] > 0
+                ds.e_modulus = e_ref[]
+                ds.is_fixed_modulus = true
+                ds.dirty_hardening_portion = true
+            end
+        end
+
+        er_max = isempty(ds.true_strain) ? 0.1f0 : Cfloat(max(last(ds.true_strain) * 0.5, 1e-3))
+        er_ref = Ref{Cfloat}(Cfloat(ds.max_elastic_range))
+        if CImGui.SliderFloat("Elastic Range", er_ref, 1e-5f0, er_max, "%.5f")
+            ds.max_elastic_range = Float64(er_ref[])
+            ds.dirty_modulus = true
+        end
+
+        off_ref = Ref{Cfloat}(Cfloat(ds.hardening_offset))
+        if CImGui.SliderFloat("Plastic Offset", off_ref, 0.0f0, 0.05f0, "%.5f")
+            ds.hardening_offset = Float64(off_ref[])
+            ds.dirty_hardening_portion = true
+        end
+    end
+
+    if CImGui.CollapsingHeader("Hardening Fit", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
+        fit_lbl = first(first(filter(p -> p[2] == ds.hardening_interpolant, FIT_OPTIONS);
+                              default = ("Swift", Swift)))
+        if CImGui.BeginCombo("Method", fit_lbl)
+            for (lbl, fn) in FIT_OPTIONS
+                if CImGui.Selectable(lbl, ds.hardening_interpolant == fn)
+                    ds.hardening_interpolant = fn
+                    ds.dirty_fit = true
+                end
+            end
+            CImGui.EndCombo()
+        end
+
+        mps_ref = Ref{Cdouble}(ds.max_plastic_strain)
+        if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g")
+            min_ep = isempty(ds.hard_strain) ? 0.0 : last(ds.hard_strain)
+            ds.max_plastic_strain = max(min_ep, mps_ref[])
+        end
+    end
+
+    if CImGui.CollapsingHeader("Export")
+        fchanged, new_folder = _input_text_string("Folder", state.export_folder)
+        fchanged && (state.export_folder = new_folder)
+
+        ed_ref = Ref{Cint}(state.export_density)
+        if CImGui.InputInt("Samples", ed_ref)
+            state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
+        end
+
+        et_ref = Ref{Bool}(state.export_true_stress)
+        CImGui.Checkbox("Export True Stress", et_ref) && (state.export_true_stress = et_ref[])
+        eh_ref = Ref{Bool}(state.export_hardening)
+        CImGui.Checkbox("Export Hardening", eh_ref) && (state.export_hardening = eh_ref[])
+
+        if CImGui.Button("Export Active")
+            export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
+                               export_true = state.export_true_stress,
+                               export_hardening = state.export_hardening)
+        end
+        CImGui.SameLine()
+        if CImGui.Button("Export All")
+            for d in state.datasets
+                export_dataset_csv(d, state.export_folder, state.export_density, state.export_delim;
+                                   export_true = state.export_true_stress,
+                                   export_hardening = state.export_hardening)
+            end
+        end
+    end
+    return nothing
+end

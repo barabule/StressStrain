@@ -7,11 +7,13 @@ using CImGui
 using ImPlot
 using GLFW
 using ModernGL
-using PrecompileTools: @setup_workload, @compile_workload
 
 include("data_prep.jl")
 include("hardening_laws.jl")
 include("state.jl")
+include("ui/bezier_editor.jl")
+include("ui/import_modal.jl")
+include("ui/controls.jl")
 include("ui/app.jl")
 
 export launch_gui
@@ -23,11 +25,9 @@ export read_stress_strain_data
 export CurveDataset, AppState, ImportModalState, BezierEditState
 export active_dataset, recompute_dataset!, update_dirty!
 export make_initial_state, render_plot!, render_frame!
+export open_import_modal!, commit_import!, clean_import_data!
+export init_bezier_state, apply_bezier_to_dataset!, piecewise_cubic_bezier
 
-@setup_workload begin
-    @compile_workload begin
-        launch_gui(; precompile_run = true)
-    end
-end
+# PrecompileTools workload deactivated for now during CImGui transition.
 
 end # module StressStrain
