@@ -5,9 +5,9 @@ const FIT_OPTIONS = [
     ("StoughtonYoon", StoughtonYoon),
     ("Swift+Voce", SwiftVoce),
     ("Linear", LinearInterpolation),
-    ("Akima", AkimaInterpolation),
-    ("BSplineApprox", BSplineApprox),
     ("PCHIP", PCHIPInterpolation),
+    ("I-Spline", ISpline),
+    ("BSplineApprox", BSplineApprox),
     ("Bilinear", Bilinear),
 ]
 
@@ -284,7 +284,7 @@ function render_right_panel!(state::AppState)
             CImGui.EndCombo()
         end
 
-        if ds.hardening_interpolant in SPLINE_HARDENING_LAWS
+        if ds.hardening_interpolant in SPLINE_HARDENING_LAWS || ds.hardening_interpolant == ISpline
             sp_ref = Ref{Cint}(ds.spline_num_pts)
             if CImGui.SliderInt("Spline Points", sp_ref, 3, 25)
                 ds.spline_num_pts = Int(sp_ref[])

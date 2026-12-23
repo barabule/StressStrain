@@ -201,12 +201,13 @@ end
     mono_pchip, _ = SS.check_monotonicity(pchip_fit, ep)
     @test mono_pchip
 
-    akima_fit = SS.fit_constrained_hardening(AkimaInterpolation, sp_data;
-                                             enforce_monotonicity = true,
-                                             spline_num_pts = 6)
-    @test length(akima_fit.x_knots) == 6
-    mono_akima, _ = SS.check_monotonicity(akima_fit, ep)
-    @test mono_akima
+    ispline_fit = SS.fit_constrained_hardening(SS.ISpline, sp_data;
+                                               spline_num_pts = 6)
+    @test ispline_fit isa SS.FittedISplineHardening
+    @test length(ispline_fit.breaks) == 6
+    @test all(ispline_fit.coeffs .>= 0)
+    mono_ispline, _ = SS.check_monotonicity(ispline_fit, collect(LinRange(0.0, 0.4, 50)))
+    @test mono_ispline
 
     # Joint multi-rate spline fitting (non-crossing)
     ds_sp1 = SS.CurveDataset(; id = 3, name = "SP_QS", strain_rate = 1e-3,

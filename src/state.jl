@@ -206,7 +206,8 @@ function recompute_dataset!(ds::CurveDataset;
         if length(ds.hard_strain) >= 2
             hp_data = (; strain = ds.hard_strain, stress = ds.hard_stress)
             if (ds.hardening_interpolant in PARAMETRIC_HARDENING_LAWS) ||
-               (ds.hardening_interpolant in SPLINE_HARDENING_LAWS)
+               (ds.hardening_interpolant in SPLINE_HARDENING_LAWS) ||
+               (ds.hardening_interpolant == ISpline)
                 ds.hardening_fitter = fit_constrained_hardening(
                     ds.hardening_interpolant, hp_data;
                     max_plastic_strain = ds.max_plastic_strain,
