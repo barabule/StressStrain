@@ -105,6 +105,26 @@ Base.@kwdef mutable struct BezierEditState
 end
 
 """
+    ExportCardModalState
+
+State for the solver material card export modal dialog.
+"""
+Base.@kwdef mutable struct ExportCardModalState
+    solver::String = "LS-DYNA"
+    model::String = "MAT_024"
+    length_unit::String = "mm"
+    time_unit::String = "s"
+    mass_unit::String = "tonne"
+    title::String = "Material"
+    density::Float64 = 7.85e-9
+    poisson::Float64 = 0.3
+    mid::Int = 1
+    cid_offset::Int = 1
+    viscoplastic::Bool = true
+    log_strain_rate::Bool = false
+end
+
+"""
     AppState
 
 Top-level application state for the CImGui + ImPlot StressStrain GUI.
@@ -146,6 +166,7 @@ Base.@kwdef mutable struct AppState
 
     # Modal & Sub-editor States
     import_modal::Union{Nothing, ImportModalState} = nothing
+    export_card_modal::Union{Nothing, ExportCardModalState} = nothing
     bezier_edit_active::Bool = false
     bezier_state::Union{Nothing, BezierEditState} = nothing
 

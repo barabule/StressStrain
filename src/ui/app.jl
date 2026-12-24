@@ -286,6 +286,7 @@ function render_frame!(state::AppState)
     CImGui.End()
 
     render_import_modal!(state)
+    render_export_card_modal!(state)
     return nothing
 end
 

@@ -273,4 +273,64 @@ end
     @test et[2] ≈ sf[2] / st.datasets[1].e_modulus
     @test et[end] ≈ st.datasets[1].max_plastic_strain + sf[end] / st.datasets[1].e_modulus
 end
+
+@testset "Material Card Export (LS-DYNA MAT_024)" begin
+    sc_base = SS.unit_scales("mm", "s", "tonne")
+    @test sc_base.density ≈ 1.0
+    @test sc_base.strain_rate ≈ 1.0
+    @test sc_base.stress ≈ 1.0
+
+    sc_ms_kg = SS.unit_scales("mm", "ms", "kg")
+    @test sc_ms_kg.density ≈ 1e3
+    @test sc_ms_kg.strain_rate ≈ 1e-3
+    @test sc_ms_kg.stress ≈ 1e-3
+
+    ep = collect(LinRange(0.0, 0.2, 40))
+    s1 = @. 200.0 + 300.0 * ep^0.3
+    s2 = @. 240.0 + 320.0 * ep^0.3
+    d1 = SS.CurveDataset(; id = 1, name = "QS", strain_rate = 1e-3, is_true_stress = true,
+                         visible = true,
+                         raw_strain = ep .+ s1 ./ 200_000.0, raw_stress = s1)
+    d2 = SS.CurveDataset(; id = 2, name = "HR", strain_rate = 100.0, is_true_stress = true,
+                         visible = false,
+                         raw_strain = ep .+ s2 ./ 200_000.0, raw_stress = s2)
+    st = SS.AppState(; material_name = "SteelTest", datasets = [d1, d2])
+    SS.update_dirty!(st)
+
+    tmpdir = mktempdir()
+    card1 = SS.ExportCardModalState(;
+        title = "Steel_Single",
+        density = 7.85e-9,
+        mid = 10,
+        cid_offset = 100,
+        viscoplastic = true,
+    )
+    out1 = SS.export_material_card(st, card1; folder = tmpdir, density = 10)
+    txt1 = read(out1, String)
+    @test occursin("*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE", txt1)
+    @test occursin("Steel_Single", txt1)
+    @test occursin("*DEFINE_CURVE_TITLE", txt1)
+    @test !occursin("*DEFINE_TABLE_2D", txt1)
+
+    # Enable second visible curve -> *DEFINE_TABLE_2D with mm-ms-kg scaling & log strain rate
+    d2.visible = true
+    card2 = SS.ExportCardModalState(;
+        title = "Steel_Multi",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85e-9,
+        mid = 20,
+        cid_offset = 200,
+        viscoplastic = false,
+        log_strain_rate = true,
+    )
+    out2 = SS.export_material_card(st, card2; folder = tmpdir, density = 10)
+    txt2 = read(out2, String)
+    @test occursin("*DEFINE_TABLE_2D", txt2)
+    @test occursin("7.85e-6", txt2)
+    @test occursin("201", txt2) && occursin("202", txt2)
+    # 100 /s * 1e-3 = 0.1 /ms -> ln(0.1) ≈ -2.3025851
+    @test occursin("-2.302585", txt2)
+end
         

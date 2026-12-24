@@ -51,3 +51,159 @@ function export_multirate_card(state::AppState;
     CSV.write(outpath, df; delim = delim)
     return outpath
 end
+
+const SOLVER_MODELS = Dict{String, Vector{String}}(
+    "LS-DYNA" => ["MAT_024"],
+)
+
+const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
+const TIME_UNITS   = Dict("s" => 1.0, "ms" => 1e3)
+const MASS_UNITS   = Dict("tonne" => 1.0, "kg" => 1e3, "g" => 1e6)
+
+"""
+    unit_scales(length_unit::String, time_unit::String, mass_unit::String)
+
+Compute multiplicative scaling factors `(; density, strain_rate, stress)` from
+internal app units (`mm`, `s`, `tonne`, `MPa`, `N`) to the target unit system.
+"""
+function unit_scales(length_unit::String, time_unit::String, mass_unit::String)
+    L = LENGTH_UNITS[length_unit]
+    T = TIME_UNITS[time_unit]
+    M = MASS_UNITS[mass_unit]
+    return (
+        density = M / (L^3),
+        strain_rate = 1.0 / T,
+        stress = M / (L * T^2),
+    )
+end
+
+function _fmt_dyna_int(val::Integer)
+    s = string(val)
+    return length(s) >= 10 ? s[1:10] : lpad(s, 10)
+end
+
+function _fmt_dyna_float(val::Real)
+    s = string(round(Float64(val); sigdigits = 6))
+    if length(s) > 10
+        # Compact scientific notation fitting 10 chars
+        s = replace(s, "e+0" => "e+", "e-0" => "e-", "e+" => "e")
+        if length(s) > 10
+            s = string(round(Float64(val); sigdigits = 4))
+            s = replace(s, "e+0" => "e+", "e-0" => "e-")
+        end
+        length(s) > 10 && (s = s[1:10])
+    end
+    return lpad(s, 10)
+end
+
+function _write_define_curve(io::IO, lcid::Int, title::String, eps::Vector{Float64}, sig::Vector{Float64})
+    println(io, "*DEFINE_CURVE_TITLE")
+    println(io, title)
+    println(io, "\$#    lcid      sidr       sfa       sfo      offa      offo    dattyp     lcint")
+    println(io, _fmt_dyna_int(lcid),
+                _fmt_dyna_int(0),
+                _fmt_dyna_float(1.0),
+                _fmt_dyna_float(1.0),
+                _fmt_dyna_float(0.0),
+                _fmt_dyna_float(0.0),
+                _fmt_dyna_int(0),
+                _fmt_dyna_int(0))
+    println(io, "\$#                a1                  o1")
+    for (e, s) in zip(eps, sig)
+        println(io, lpad(string(round(e; sigdigits = 8)), 20),
+                    lpad(string(round(s; sigdigits = 8)), 20))
+    end
+end
+
+"""
+    export_material_card(state::AppState, card::ExportCardModalState;
+                         folder = state.export_folder,
+                         density = state.export_density) -> String
+
+Export a solver material card for all visible, fitted datasets in `state`
+using the unit system and parameters configured in `card`. Returns the written file path.
+"""
+function export_material_card(state::AppState, card::ExportCardModalState;
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    return export_material_card(Val(Symbol(card.solver)), Val(Symbol(card.model)),
+                                state, card; folder = folder, density = density)
+end
+
+function export_material_card(::Val{Symbol("LS-DYNA")}, ::Val{:MAT_024},
+                              state::AppState, card::ExportCardModalState;
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * scales.density
+    active_ds = active_dataset(state)
+    ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
+    e_mod = ref_ds.e_modulus * scales.stress
+
+    mkpath(folder)
+    safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+    outpath = joinpath(folder, "$(safe_title)_mat24.k")
+
+    open(outpath, "w") do io
+        println(io, "*KEYWORD")
+        println(io, "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE")
+        println(io, card.title)
+        println(io, "\$#     mid        ro         e        pr      sigy      etan      fail      tdel")
+        println(io, _fmt_dyna_int(card.mid),
+                    _fmt_dyna_float(ro),
+                    _fmt_dyna_float(e_mod),
+                    _fmt_dyna_float(card.poisson),
+                    _fmt_dyna_float(0.0),
+                    _fmt_dyna_float(0.0),
+                    _fmt_dyna_float(0.0),
+                    _fmt_dyna_float(0.0))
+        println(io, "\$#       c         p      lcss      lcsr        vp")
+        vp_val = card.viscoplastic ? 1.0 : 0.0
+        println(io, _fmt_dyna_float(0.0),
+                    _fmt_dyna_float(0.0),
+                    _fmt_dyna_int(card.cid_offset),
+                    _fmt_dyna_int(0),
+                    _fmt_dyna_float(vp_val))
+        println(io, "\$#    eps1      eps2      eps3      eps4      eps5      eps6      eps7      eps8")
+        println(io, repeat(_fmt_dyna_float(0.0), 8))
+        println(io, "\$#     es1       es2       es3       es4       es5       es6       es7       es8")
+        println(io, repeat(_fmt_dyna_float(0.0), 8))
+
+        if length(valid) == 1
+            ds = first(valid)
+            eps = collect(LinRange(0.0, ds.max_plastic_strain, density))
+            sig = Float64.(ds.hardening_fitter.(eps)) .* scales.stress
+            _write_define_curve(io, card.cid_offset, "$(card.title) - $(ds.name)", eps, sig)
+        else
+            println(io, "*DEFINE_TABLE_2D")
+            println(io, "\$#    tbid       sfa      offa")
+            println(io, _fmt_dyna_int(card.cid_offset),
+                        _fmt_dyna_float(1.0),
+                        _fmt_dyna_float(0.0))
+            println(io, "\$#             value      lcid")
+            for (idx, ds) in enumerate(valid)
+                sr_scaled = ds.strain_rate * scales.strain_rate
+                sr_val = card.log_strain_rate ? log(sr_scaled) : sr_scaled
+                lcid = card.cid_offset + idx
+                println(io, lpad(string(round(sr_val; sigdigits = 8)), 20),
+                            _fmt_dyna_int(lcid))
+            end
+
+            for (idx, ds) in enumerate(valid)
+                lcid = card.cid_offset + idx
+                eps = collect(LinRange(0.0, ds.max_plastic_strain, density))
+                sig = Float64.(ds.hardening_fitter.(eps)) .* scales.stress
+                _write_define_curve(io, lcid, "$(card.title) - $(ds.name) (sr=$(ds.strain_rate)/s)", eps, sig)
+            end
+        end
+
+        println(io, "*END")
+    end
+
+    return outpath
+end

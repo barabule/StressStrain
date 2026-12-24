@@ -465,17 +465,128 @@ function render_right_panel!(state::AppState)
                 _EXPORT_STATUS[] = "Export failed: $e"
             end
         end
-        if CImGui.Button("Export Material Card (Multi-Rate)")
-            try
-                outpath = export_multirate_card(state)
-                _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
-            catch e
-                _EXPORT_STATUS[] = "Card export failed: $e"
-            end
+        if CImGui.Button("Export Material Card...")
+            state.export_card_modal = ExportCardModalState(; title = state.material_name)
         end
         if !isempty(_EXPORT_STATUS[])
             CImGui.TextWrapped(_EXPORT_STATUS[])
         end
+    end
+    return nothing
+end
+
+function _combo_string(label::String, current::String, options::AbstractVector{String})
+    selected = current
+    if CImGui.BeginCombo(label, current)
+        for opt in options
+            if CImGui.Selectable(opt, opt == current)
+                selected = opt
+            end
+        end
+        CImGui.EndCombo()
+    end
+    return selected
+end
+
+function _render_solver_model_options!(card::ExportCardModalState, ::Val{Symbol("LS-DYNA")}, ::Val{:MAT_024},
+                                      n_visible::Int)
+    t_changed, new_title = _input_text_string("Material Title", card.title)
+    t_changed && (card.title = new_title)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro_ref = Ref{Cdouble}(card.density)
+    if CImGui.InputDouble("Density [tonne/mm^3]", ro_ref, 0.0, 0.0, "%.4g")
+        card.density = max(0.0, ro_ref[])
+    end
+    CImGui.TextDisabled("Export density: $(round(card.density * scales.density; sigdigits = 4)) $(card.mass_unit)/$(card.length_unit)^3")
+
+    pr_ref = Ref{Cdouble}(card.poisson)
+    if CImGui.InputDouble("Poisson Ratio", pr_ref, 0.0, 0.0, "%.4g")
+        card.poisson = clamp(pr_ref[], 0.0, 0.499)
+    end
+
+    mid_ref = Ref{Cint}(card.mid)
+    if CImGui.InputInt("MID", mid_ref)
+        card.mid = max(1, Int(mid_ref[]))
+    end
+
+    cid_ref = Ref{Cint}(card.cid_offset)
+    if CImGui.InputInt("CID / Table Offset", cid_ref)
+        card.cid_offset = max(1, Int(cid_ref[]))
+    end
+
+    vp_ref = Ref{Bool}(card.viscoplastic)
+    if CImGui.Checkbox("Viscoplastic Formulation (VP = 1)", vp_ref)
+        card.viscoplastic = vp_ref[]
+    end
+
+    if n_visible > 1
+        lsr_ref = Ref{Bool}(card.log_strain_rate)
+        if CImGui.Checkbox("Log Strain Rates in Table (ln)", lsr_ref)
+            card.log_strain_rate = lsr_ref[]
+        end
+    end
+    return nothing
+end
+
+function render_export_card_modal!(state::AppState)
+    card = state.export_card_modal
+    card === nothing && return nothing
+
+    CImGui.OpenPopup("Export Material Card")
+    flags = CImGui.ImGuiWindowFlags_AlwaysAutoResize
+    if CImGui.BeginPopupModal("Export Material Card", C_NULL, flags)
+        solvers = sort!(collect(keys(SOLVER_MODELS)))
+        new_solver = _combo_string("Solver", card.solver, solvers)
+        if new_solver != card.solver
+            card.solver = new_solver
+            models = SOLVER_MODELS[card.solver]
+            if !(card.model in models)
+                card.model = first(models)
+            end
+        end
+
+        models = SOLVER_MODELS[card.solver]
+        card.model = _combo_string("Material Model", card.model, models)
+
+        CImGui.Separator()
+        CImGui.Text("Export Units (scaled from mm, s, tonne, MPa, N)")
+        card.length_unit = _combo_string("Length Unit", card.length_unit, ["mm", "m", "cm", "in"])
+        card.time_unit   = _combo_string("Time Unit", card.time_unit, ["s", "ms"])
+        card.mass_unit   = _combo_string("Mass Unit", card.mass_unit, ["tonne", "kg", "g"])
+
+        CImGui.Separator()
+        valid_curves = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                              state.datasets)
+        n_visible = length(valid_curves)
+        CImGui.Text("Active (visible) fitted curves to export: $n_visible")
+        if n_visible == 1
+            CImGui.TextDisabled("Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))")
+        elseif n_visible > 1
+            CImGui.TextDisabled("Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))")
+        end
+
+        CImGui.Separator()
+        _render_solver_model_options!(card, Val(Symbol(card.solver)), Val(Symbol(card.model)), n_visible)
+
+        CImGui.Separator()
+        if CImGui.Button("Export")
+            try
+                outpath = export_material_card(state, card)
+                _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
+                state.export_card_modal = nothing
+                CImGui.CloseCurrentPopup()
+            catch e
+                _EXPORT_STATUS[] = "Card export failed: $e"
+            end
+        end
+        CImGui.SameLine()
+        if CImGui.Button("Cancel")
+            state.export_card_modal = nothing
+            CImGui.CloseCurrentPopup()
+        end
+
+        CImGui.EndPopup()
     end
     return nothing
 end
