@@ -129,6 +129,7 @@ Base.@kwdef mutable struct AppState
     show_true_stress::Bool = true
     show_hardening_points::Bool = true
     show_hardening_fit::Bool = true
+    show_true_stress_fit::Bool = true
     show_modulus_line::Bool = true
     show_offset_line::Bool = true
     show_drag_lines::Bool = true

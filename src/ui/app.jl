@@ -62,6 +62,15 @@ function _plot_dashed_line!(label::String, x0::Real, y0::Real, x1::Real, y1::Rea
     return nothing
 end
 
+function reconstructed_true_stress_curve(ds::CurveDataset, n::Int)
+    ep = collect(LinRange(0.0, ds.max_plastic_strain, n))
+    sf = collect(Float64, ds.hardening_fitter.(ep))
+    et = ep .+ sf ./ ds.e_modulus
+    pushfirst!(et, 0.0)
+    pushfirst!(sf, 0.0)
+    return (et, sf)
+end
+
 """
     render_plot!(state::AppState)
 
@@ -128,6 +137,15 @@ function render_plot!(state::AppState)
                     LineWeight = 2.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Fit)", epi, ssi; spec)
+            end
+
+            if state.show_true_stress_fit && ds.hardening_fitter !== nothing && ds.e_modulus > 0 && ds.max_plastic_strain > 0
+                et, sf = reconstructed_true_stress_curve(ds, state.plot_density)
+                spec = ImPlot.ImPlotSpec(;
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
+                    LineWeight = 2.0f0,
+                )
+                ImPlot.PlotLine("$(ds.name) (True Fit)", et, sf; spec)
             end
         end
 

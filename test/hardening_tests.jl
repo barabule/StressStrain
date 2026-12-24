@@ -265,5 +265,12 @@ end
     @test SS.move_dataset!(st3, 1, 2)
     @test [d.name for d in st3.datasets] == ["A", "B", "C"]
     @test st3.active_dataset_idx == 2
+
+    @test st.show_true_stress_fit == true
+    et, sf = SS.reconstructed_true_stress_curve(st.datasets[1], 50)
+    @test length(et) == 51 && length(sf) == 51
+    @test et[1] == 0.0 && sf[1] == 0.0
+    @test et[2] ≈ sf[2] / st.datasets[1].e_modulus
+    @test et[end] ≈ st.datasets[1].max_plastic_strain + sf[end] / st.datasets[1].e_modulus
 end
         

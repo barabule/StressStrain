@@ -39,6 +39,7 @@ const _VIEW_TOGGLES = (
     ("True Stress", :show_true_stress),
     ("Hardening Points", :show_hardening_points),
     ("Hardening Fit", :show_hardening_fit),
+    ("True Stress Fit", :show_true_stress_fit),
     ("Modulus Line", :show_modulus_line),
     ("Offset Line", :show_offset_line),
     ("Interactive Drag Lines", :show_drag_lines),
