@@ -528,6 +528,13 @@ function _render_solver_model_options!(card::ExportCardModalState,
     _render_common_card_fields!(card, n_visible; show_ids = false, show_vp = false, show_true_stress = true)
 end
 
+function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Val{Symbol("Abaqus")},
+                                      ::Val{:PLASTIC},
+                                      n_visible::Int)
+    _render_common_card_fields!(card, n_visible; show_ids = false, show_vp = false, show_true_stress = false)
+end
+
 function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
                                      show_ids::Bool, show_vp::Bool, show_true_stress::Bool)
     t_changed, new_title = _input_text_string("Material Title", card.title)
@@ -613,12 +620,14 @@ function render_export_card_modal!(state::AppState)
             desc = card.solver == "LS-DYNA" ? "Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))" :
                    card.solver == "ANSYS APDL" ? "Single curve -> TB,MISO (MAT = $(card.mid))" :
                    card.solver == "PAM-CRASH" ? "Single curve -> FUNCT / $(card.cid_offset)" :
+                   card.solver == "Abaqus" ? "Single curve -> *PLASTIC" :
                                                  "Single curve -> /FUNCT/$(card.cid_offset)"
             CImGui.TextDisabled(desc)
         elseif n_visible > 1
             desc = card.solver == "LS-DYNA" ? "Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))" :
                    card.solver == "ANSYS APDL" ? "Multiple curves -> TB,MISO + TB,RATE (MAT = $(card.mid))" :
                    card.solver == "PAM-CRASH" ? "Multiple curves -> MATER / $(card.mid) / 103 (FUNCT / $(card.cid_offset)..$(card.cid_offset + n_visible - 1))" :
+                   card.solver == "Abaqus" ? "Multiple curves -> *PLASTIC + *RATE DEPENDENT" :
                                                  "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
         end

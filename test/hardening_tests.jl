@@ -470,6 +470,25 @@ end
     @test occursin("7.85e-6", txt_pc)
     @test occursin("FUNCT / 500", txt_pc) && occursin("FUNCT / 501", txt_pc)
     @test occursin("END", txt_pc)
+
+    # Abaqus *PLASTIC + *ELASTIC + *RATE DEPENDENT
+    @test SS.solver_file_filter("Abaqus") == "inp"
+    card_abq = SS.ExportCardModalState(;
+        solver = "Abaqus",
+        model = "PLASTIC",
+        title = "Steel_Abq",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85,
+    )
+    out_abq = SS.export_material_card(st, card_abq; folder = tmpdir, density = 6)
+    txt_abq = read(out_abq, String)
+    @test occursin("*MATERIAL, NAME=Steel_Abq", txt_abq)
+    @test occursin("*DENSITY", txt_abq) && occursin("7.85e-6", txt_abq)
+    @test occursin("*ELASTIC", txt_abq)
+    @test occursin("*PLASTIC", txt_abq)
+    @test occursin("*RATE DEPENDENT, TYPE=YIELD RATIO", txt_abq)
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

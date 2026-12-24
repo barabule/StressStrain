@@ -57,12 +57,14 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "Radioss / OpenCourant" => ["LAW36"],
     "ANSYS APDL" => ["MISO"],
     "PAM-CRASH" => ["MAT103"],
+    "Abaqus" => ["PLASTIC"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
 solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
 solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
 solver_file_filter(::Val{Symbol("PAM-CRASH")}) = "pc"
+solver_file_filter(::Val{Symbol("Abaqus")}) = "inp"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
@@ -509,6 +511,62 @@ function export_material_card(::Val{Symbol("PAM-CRASH")}, ::Val{:MAT103},
         end
 
         println(io, "END")
+    end
+
+    return outpath
+end
+
+function export_material_card(::Val{Symbol("Abaqus")}, ::Val{:PLASTIC},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * 1e-9 * scales.density
+    active_ds = active_dataset(state)
+    ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
+    e_mod = ref_ds.e_modulus * scales.stress
+    ep_max = minimum(d -> d.max_plastic_strain, valid)
+    eps_grid = collect(LinRange(0.0, ep_max, density))
+
+    safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+    if outpath === nothing
+        mkpath(folder)
+        outpath = joinpath(folder, "$(safe_title)_abaqus.inp")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    curves_sig = [Float64.(ds.hardening_fitter.(eps_grid)) .* scales.stress for ds in valid]
+
+    open(outpath, "w") do io
+        println(io, "** Abaqus Material Card: $(card.title)")
+        println(io, "*MATERIAL, NAME=$(safe_title)")
+        println(io, "*DENSITY")
+        println(io, "$(round(ro; sigdigits = 8)),")
+        println(io, "*ELASTIC")
+        println(io, "$(round(e_mod; sigdigits = 8)), $(round(card.poisson; sigdigits = 6))")
+        println(io, "*PLASTIC")
+        for (e, s) in zip(eps_grid, curves_sig[1])
+            println(io, "$(round(s; sigdigits = 8)), $(round(e; sigdigits = 8))")
+        end
+
+        if length(valid) > 1
+            ref_mean = max(1e-12, sum(curves_sig[1]) / length(curves_sig[1]))
+            println(io, "*RATE DEPENDENT, TYPE=YIELD RATIO")
+            for (idx, ds) in enumerate(valid)
+                sr_scaled = ds.strain_rate * scales.strain_rate
+                sr_val = card.log_strain_rate ? log(sr_scaled) : sr_scaled
+                rate_ratio = (sum(curves_sig[idx]) / length(curves_sig[idx])) / ref_mean
+                println(io, "$(round(rate_ratio; sigdigits = 8)), $(round(sr_val; sigdigits = 8))")
+            end
+        end
     end
 
     return outpath
