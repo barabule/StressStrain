@@ -518,6 +518,18 @@ function _render_solver_model_options!(card::ExportCardModalState,
                                       ::Union{Val{Symbol("LS-DYNA")}, Val{Symbol("Radioss / OpenCourant")}},
                                       ::Union{Val{:MAT_024}, Val{:MAT_089}, Val{:LAW36}},
                                       n_visible::Int)
+    _render_common_card_fields!(card, n_visible; show_ids = true, show_vp = true, show_true_stress = false)
+end
+
+function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Val{Symbol("ANSYS APDL")},
+                                      ::Val{:MISO},
+                                      n_visible::Int)
+    _render_common_card_fields!(card, n_visible; show_ids = false, show_vp = false, show_true_stress = true)
+end
+
+function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
+                                     show_ids::Bool, show_vp::Bool, show_true_stress::Bool)
     t_changed, new_title = _input_text_string("Material Title", card.title)
     t_changed && (card.title = new_title)
 
@@ -539,13 +551,22 @@ function _render_solver_model_options!(card::ExportCardModalState,
     end
 
     cid_ref = Ref{Cint}(card.cid_offset)
-    if CImGui.InputInt("CID / Table Offset", cid_ref)
+    if show_ids && CImGui.InputInt("CID / Table Offset", cid_ref)
         card.cid_offset = max(1, Int(cid_ref[]))
     end
 
-    vp_ref = Ref{Bool}(card.viscoplastic)
-    if CImGui.Checkbox("Viscoplastic Formulation (VP = 1)", vp_ref)
-        card.viscoplastic = vp_ref[]
+    if show_vp
+        vp_ref = Ref{Bool}(card.viscoplastic)
+        if CImGui.Checkbox("Viscoplastic Formulation (VP = 1)", vp_ref)
+            card.viscoplastic = vp_ref[]
+        end
+    end
+
+    if show_true_stress
+        uts_ref = Ref{Bool}(card.use_true_stress)
+        if CImGui.Checkbox("Use True Stress Curves", uts_ref)
+            card.use_true_stress = uts_ref[]
+        end
     end
 
     if n_visible > 1
@@ -590,11 +611,13 @@ function render_export_card_modal!(state::AppState)
         CImGui.Text("Active (visible) fitted curves to export: $n_visible")
         if n_visible == 1
             desc = card.solver == "LS-DYNA" ? "Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))" :
-                                              "Single curve -> /FUNCT/$(card.cid_offset)"
+                   card.solver == "ANSYS APDL" ? "Single curve -> TB,MISO (MAT = $(card.mid))" :
+                                                 "Single curve -> /FUNCT/$(card.cid_offset)"
             CImGui.TextDisabled(desc)
         elseif n_visible > 1
             desc = card.solver == "LS-DYNA" ? "Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))" :
-                                              "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
+                   card.solver == "ANSYS APDL" ? "Multiple curves -> TB,MISO + TB,RATE (MAT = $(card.mid))" :
+                                                 "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
         end
 

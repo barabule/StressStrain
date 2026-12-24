@@ -429,6 +429,26 @@ end
     @test occursin("7.85e-6", txt36)
     @test occursin("/FUNCT/400", txt36) && occursin("/FUNCT/401", txt36)
     @test occursin("/END", txt36)
+
+    # ANSYS APDL MISO (hardening & true stress mode)
+    @test SS.solver_file_filter("ANSYS APDL") == "inp"
+    card_apdl = SS.ExportCardModalState(;
+        solver = "ANSYS APDL",
+        model = "MISO",
+        title = "Steel_MISO",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85,
+        mid = 55,
+        use_true_stress = true,
+    )
+    out_apdl = SS.export_material_card(st, card_apdl; folder = tmpdir, density = 6)
+    txt_apdl = read(out_apdl, String)
+    @test occursin("MP,EX,55,220.0", txt_apdl) # max E among visible curves
+    @test occursin("MP,DENS,55,7.85e-6", txt_apdl)
+    @test occursin("TB,MISO,55,1,6", txt_apdl)
+    @test occursin("TB,RATE,55,1,2", txt_apdl)
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

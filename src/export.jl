@@ -55,10 +55,12 @@ end
 const SOLVER_MODELS = Dict{String, Vector{String}}(
     "LS-DYNA" => ["MAT_024", "MAT_089"],
     "Radioss / OpenCourant" => ["LAW36"],
+    "ANSYS APDL" => ["MISO"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
 solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
+solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
@@ -368,6 +370,78 @@ function export_material_card(::Val{Symbol("Radioss / OpenCourant")}, ::Val{:LAW
         end
 
         println(io, "/END")
+    end
+
+    return outpath
+end
+
+function export_material_card(::Val{Symbol("ANSYS APDL")}, ::Val{:MISO},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.e_modulus > 0 && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * 1e-9 * scales.density
+    active_ds = active_dataset(state)
+    ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
+
+    if card.use_true_stress
+        e_mod = maximum(d -> d.e_modulus, valid) * scales.stress
+        x_max = minimum(d -> d.max_plastic_strain + Float64(d.hardening_fitter(d.max_plastic_strain)) / d.e_modulus, valid)
+    else
+        e_mod = ref_ds.e_modulus * scales.stress
+        x_max = minimum(d -> d.max_plastic_strain, valid)
+    end
+    x_grid = collect(LinRange(0.0, x_max, density))
+
+    curves_y = Vector{Vector{Float64}}(undef, length(valid))
+    for (idx, ds) in enumerate(valid)
+        if card.use_true_stress
+            et_d, sf_d = reconstructed_true_stress_curve(ds, max(density, 200))
+            itp = LinearInterpolation(sf_d, et_d)
+            curves_y[idx] = Float64.(itp.(x_grid)) .* scales.stress
+        else
+            curves_y[idx] = Float64.(ds.hardening_fitter.(x_grid)) .* scales.stress
+        end
+    end
+
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_miso.inp")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    open(outpath, "w") do io
+        println(io, "! ANSYS APDL Material Card: $(card.title)")
+        println(io, "/PREP7")
+        println(io, "MP,EX,$(card.mid),$(round(e_mod; sigdigits = 8))")
+        println(io, "MP,PRXY,$(card.mid),$(round(card.poisson; sigdigits = 6))")
+        println(io, "MP,DENS,$(card.mid),$(round(ro; sigdigits = 8))")
+        println(io, "TB,MISO,$(card.mid),1,$(length(x_grid))")
+        println(io, "TBTEMP,0.0")
+        for (x, y) in zip(x_grid, curves_y[1])
+            println(io, "TBPT,,$(round(x; sigdigits = 8)),$(round(y; sigdigits = 8))")
+        end
+
+        if length(valid) > 1
+            ref_mean = max(1e-12, sum(curves_y[1]) / length(curves_y[1]))
+            println(io, "TB,RATE,$(card.mid),1,$(length(valid))")
+            println(io, "TBTEMP,0.0")
+            for (idx, ds) in enumerate(valid)
+                sr_scaled = ds.strain_rate * scales.strain_rate
+                sr_val = card.log_strain_rate ? log(sr_scaled) : sr_scaled
+                rate_scale = (sum(curves_y[idx]) / length(curves_y[idx])) / ref_mean
+                println(io, "TBPT,,$(round(sr_val; sigdigits = 8)),$(round(rate_scale; sigdigits = 8))")
+            end
+        end
     end
 
     return outpath
