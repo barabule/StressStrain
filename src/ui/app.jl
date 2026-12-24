@@ -65,8 +65,8 @@ end
 """
     render_plot!(state::AppState)
 
-Render the 2D stress-strain and hardening curves, interactive drag lines,
-and inline Bézier editor using ImPlot.
+Render the 2D stress-strain and hardening curves and interactive drag lines
+using ImPlot.
 """
 function render_plot!(state::AppState)
     ImPlot.SetNextAxisLimitsX(0.0, 0.15, ImPlot.ImPlotCond_Once)
@@ -140,7 +140,7 @@ function render_plot!(state::AppState)
             end
         end
 
-        # Active dataset overlays: modulus line, offset line, interactive DragLineX, Bézier
+        # Active dataset overlays: modulus line, offset line, interactive DragLineX
         if active_ds !== nothing && active_ds.visible
             ac = active_ds.color
             if state.show_modulus_line && active_ds.e_modulus > 0 && !isempty(active_ds.true_stress)
@@ -214,10 +214,6 @@ function render_plot!(state::AppState)
                     ImPlot.PlotText("Cutoff strain", active_ds.cutoff, y_cut, CImGui.ImVec2(-52, 0),
                                     ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.8f0, 0.15f0, 0.25f0, 0.95f0)))
                 end
-            end
-
-            if state.bezier_edit_active
-                render_bezier_overlay!(state, active_ds)
             end
         end
 

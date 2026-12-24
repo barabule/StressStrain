@@ -329,27 +329,6 @@ function render_right_panel!(state::AppState)
             ds.cutoff = isempty(ds.raw_strain) ? 0.0 : last(ds.raw_strain)
             ds.dirty_true_stress = true
         end
-
-        # Inline Bézier Editing Toggle
-        if !state.bezier_edit_active
-            if CImGui.Button("Manual Bézier Edit")
-                state.bezier_state = init_bezier_state(ds)
-                state.bezier_edit_active = true
-            end
-        else
-            CImGui.TextColored(CImGui.ImVec4(0.95f0, 0.55f0, 0.1f0, 1.0f0),
-                               "Bézier Edit Active ('a' add, 'd' del)")
-            if CImGui.Button("Apply Bézier") && state.bezier_state !== nothing
-                apply_bezier_to_dataset!(ds, state.bezier_state)
-                state.bezier_edit_active = false
-                state.bezier_state = nothing
-            end
-            CImGui.SameLine()
-            if CImGui.Button("Cancel Bézier")
-                state.bezier_edit_active = false
-                state.bezier_state = nothing
-            end
-        end
     end
 
     if CImGui.CollapsingHeader("E-Modulus & Offset", CImGui.ImGuiTreeNodeFlags_DefaultOpen)

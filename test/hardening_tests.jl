@@ -94,26 +94,9 @@ end
     @test !isempty(precomp_state.datasets[1].fit_status_text)
 end
 
-@testset "Bezier & Import & Export" begin
+@testset "Import & Export" begin
     state = SS.make_initial_state()
     ds = SS.active_dataset(state)
-    bs = SS.init_bezier_state(ds)
-    @test length(bs.control_points) == 4
-
-    SS.add_bezier_segment!(bs.control_points, SVector{2, Float64}(0.5, 0.5))
-    @test length(bs.control_points) == 7
-
-    SS.move_control_vertices!(bs.control_points, 4, SVector{2, Float64}(0.5, 0.6))
-    @test bs.control_points[4] == SVector{2, Float64}(0.5, 0.6)
-
-    SS.remove_bezier_segment!(bs.control_points, SVector{2, Float64}(0.5, 0.5))
-    @test length(bs.control_points) == 4
-
-    SS.apply_bezier_to_dataset!(ds, bs)
-    @test ds.dirty_true_stress
-    SS.update_dirty!(state)
-    @test !ds.dirty_true_stress
-    @test length(ds.base_strain) > 10
 
     # Import modal & commit
     csv_path = joinpath(@__DIR__, "..", "assets", "DC04_QS.csv")

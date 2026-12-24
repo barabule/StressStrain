@@ -92,19 +92,6 @@ Base.@kwdef mutable struct ImportModalState
 end
 
 """
-    BezierEditState
-
-State for inline piecewise cubic Bézier curve editing on the main plot.
-"""
-Base.@kwdef mutable struct BezierEditState
-    dataset_id::Int
-    control_points::Vector{SVector{2, Float64}}
-    scale_strain::Float64 = 1.0
-    scale_stress::Float64 = 1.0
-    dragged_index::Union{Nothing, Int} = nothing
-end
-
-"""
     ExportCardModalState
 
 State for the solver material card export modal dialog.
@@ -173,8 +160,6 @@ Base.@kwdef mutable struct AppState
     # Modal & Sub-editor States
     import_modal::Union{Nothing, ImportModalState} = nothing
     export_card_modal::Union{Nothing, ExportCardModalState} = nothing
-    bezier_edit_active::Bool = false
-    bezier_state::Union{Nothing, BezierEditState} = nothing
 
     # File drop queue (populated by GLFW drop callback)
     dropped_files::Vector{String} = String[]
