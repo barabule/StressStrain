@@ -489,6 +489,27 @@ end
     @test occursin("*ELASTIC", txt_abq)
     @test occursin("*PLASTIC", txt_abq)
     @test occursin("*RATE DEPENDENT, TYPE=YIELD RATIO", txt_abq)
+
+    # Nastran / OptiStruct MATS1 (exports lowest strain-rate curve)
+    @test SS.solver_file_filter("Nastran / OptiStruct") == "fem"
+    card_nas = SS.ExportCardModalState(;
+        solver = "Nastran / OptiStruct",
+        model = "MATS1",
+        title = "Steel_MATS1",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85,
+        mid = 77,
+        cid_offset = 600,
+    )
+    out_nas = SS.export_material_card(st, card_nas; folder = tmpdir, density = 6)
+    txt_nas = read(out_nas, String)
+    @test occursin("lowest sr=0.001/s", txt_nas)
+    @test occursin("MAT1,77,180.0,,0.3,7.85e-6", txt_nas)
+    @test occursin("MATS1,77,600,PLASTIC,,1,1,", txt_nas)
+    @test occursin("TABLES1,600", txt_nas)
+    @test occursin("+,ENDT", txt_nas)
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

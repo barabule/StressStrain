@@ -58,6 +58,7 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "ANSYS APDL" => ["MISO"],
     "PAM-CRASH" => ["MAT103"],
     "Abaqus" => ["PLASTIC"],
+    "Nastran / OptiStruct" => ["MATS1"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
@@ -65,6 +66,7 @@ solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
 solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
 solver_file_filter(::Val{Symbol("PAM-CRASH")}) = "pc"
 solver_file_filter(::Val{Symbol("Abaqus")}) = "inp"
+solver_file_filter(::Val{Symbol("Nastran / OptiStruct")}) = "fem"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
@@ -567,6 +569,58 @@ function export_material_card(::Val{Symbol("Abaqus")}, ::Val{:PLASTIC},
                 println(io, "$(round(rate_ratio; sigdigits = 8)), $(round(sr_val; sigdigits = 8))")
             end
         end
+    end
+
+    return outpath
+end
+
+function export_material_card(::Val{Symbol("Nastran / OptiStruct")}, ::Val{:MATS1},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    # Export the lowest strain-rate visible curve
+    ds = first(valid)
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * 1e-9 * scales.density
+    e_mod = ds.e_modulus * scales.stress
+
+    eps = collect(LinRange(0.0, ds.max_plastic_strain, density))
+    sig = Float64.(ds.hardening_fitter.(eps)) .* scales.stress
+    sig_y0 = sig[1]
+
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_mats1.fem")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    open(outpath, "w") do io
+        println(io, "\$ Nastran / OptiStruct Material Card: $(card.title) (lowest sr=$(ds.strain_rate)/s)")
+        println(io, "BEGIN BULK")
+        println(io, "MAT1,$(card.mid),$(round(e_mod; sigdigits = 8)),,$(round(card.poisson; sigdigits = 6)),$(round(ro; sigdigits = 8))")
+        println(io, "MATS1,$(card.mid),$(card.cid_offset),PLASTIC,,1,1,$(round(sig_y0; sigdigits = 8))")
+        println(io, "TABLES1,$(card.cid_offset)")
+        pairs_per_line = 4
+        for i in 1:pairs_per_line:length(eps)
+            iend = min(i + pairs_per_line - 1, length(eps))
+            fields = ["+" ]
+            for j in i:iend
+                push!(fields, string(round(eps[j]; sigdigits = 8)))
+                push!(fields, string(round(sig[j]; sigdigits = 8)))
+            end
+            println(io, join(fields, ","))
+        end
+        println(io, "+,ENDT")
+        println(io, "ENDDATA")
     end
 
     return outpath

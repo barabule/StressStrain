@@ -535,8 +535,16 @@ function _render_solver_model_options!(card::ExportCardModalState,
     _render_common_card_fields!(card, n_visible; show_ids = false, show_vp = false, show_true_stress = false)
 end
 
+function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Val{Symbol("Nastran / OptiStruct")},
+                                      ::Val{:MATS1},
+                                      n_visible::Int)
+    _render_common_card_fields!(card, n_visible; show_ids = true, show_vp = false, show_true_stress = false, show_log_sr = false)
+end
+
 function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
-                                     show_ids::Bool, show_vp::Bool, show_true_stress::Bool)
+                                     show_ids::Bool, show_vp::Bool, show_true_stress::Bool,
+                                     show_log_sr::Bool = true)
     t_changed, new_title = _input_text_string("Material Title", card.title)
     t_changed && (card.title = new_title)
 
@@ -576,7 +584,7 @@ function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
         end
     end
 
-    if n_visible > 1
+    if show_log_sr && n_visible > 1
         lsr_ref = Ref{Bool}(card.log_strain_rate)
         if CImGui.Checkbox("Log Strain Rates in Table (ln)", lsr_ref)
             card.log_strain_rate = lsr_ref[]
@@ -621,6 +629,7 @@ function render_export_card_modal!(state::AppState)
                    card.solver == "ANSYS APDL" ? "Single curve -> TB,MISO (MAT = $(card.mid))" :
                    card.solver == "PAM-CRASH" ? "Single curve -> FUNCT / $(card.cid_offset)" :
                    card.solver == "Abaqus" ? "Single curve -> *PLASTIC" :
+                   card.solver == "Nastran / OptiStruct" ? "MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
                                                  "Single curve -> /FUNCT/$(card.cid_offset)"
             CImGui.TextDisabled(desc)
         elseif n_visible > 1
@@ -628,6 +637,7 @@ function render_export_card_modal!(state::AppState)
                    card.solver == "ANSYS APDL" ? "Multiple curves -> TB,MISO + TB,RATE (MAT = $(card.mid))" :
                    card.solver == "PAM-CRASH" ? "Multiple curves -> MATER / $(card.mid) / 103 (FUNCT / $(card.cid_offset)..$(card.cid_offset + n_visible - 1))" :
                    card.solver == "Abaqus" ? "Multiple curves -> *PLASTIC + *RATE DEPENDENT" :
+                   card.solver == "Nastran / OptiStruct" ? "Lowest strain-rate curve -> MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
                                                  "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
         end
