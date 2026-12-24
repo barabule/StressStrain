@@ -42,6 +42,7 @@ const _VIEW_TOGGLES = (
     ("Modulus Line", :show_modulus_line),
     ("Offset Line", :show_offset_line),
     ("Interactive Drag Lines", :show_drag_lines),
+    ("Toe-in Line", :show_toein),
     ("Drag Line Labels", :show_drag_line_labels),
 )
 
@@ -94,6 +95,35 @@ end
 
 const _EXPORT_STATUS = Ref("")
 
+function _render_accent_palette_popup!(ds::CurveDataset, popup_id::String)
+    if CImGui.BeginPopup(popup_id)
+        CImGui.Text("Accent Color")
+        CImGui.Separator()
+        for (idx, col) in enumerate(CURVE_PALETTE)
+            CImGui.PushID(idx)
+            is_curr = ds.color == col
+            if is_curr
+                CImGui.PushStyleVar(CImGui.ImGuiStyleVar_FrameBorderSize, 2.0f0)
+                CImGui.PushStyleColor(CImGui.ImGuiCol_Border, CImGui.ImVec4(0.0f0, 0.0f0, 0.0f0, 1.0f0))
+            end
+            if CImGui.ColorButton("##pal", col, CImGui.ImGuiColorEditFlags_NoTooltip, CImGui.ImVec2(22, 22))
+                ds.color = col
+                CImGui.CloseCurrentPopup()
+            end
+            if is_curr
+                CImGui.PopStyleColor()
+                CImGui.PopStyleVar()
+            end
+            CImGui.PopID()
+            if idx % 6 != 0 && idx != length(CURVE_PALETTE)
+                CImGui.SameLine()
+            end
+        end
+        CImGui.EndPopup()
+    end
+    return nothing
+end
+
 function render_left_panel!(state::AppState)
     CImGui.Text("Material Overview")
     changed, new_mat = _input_text_string("Material", state.material_name)
@@ -109,6 +139,14 @@ function render_left_panel!(state::AppState)
         if CImGui.Checkbox("##vis", vis_ref)
             ds.visible = vis_ref[]
         end
+        CImGui.SameLine()
+        if CImGui.ColorButton("##col", ds.color,
+                              CImGui.ImGuiColorEditFlags_NoTooltip | CImGui.ImGuiColorEditFlags_NoDragDrop,
+                              CImGui.ImVec2(14, 14))
+            state.active_dataset_idx = i
+            CImGui.OpenPopup("curve_palette_popup")
+        end
+        _render_accent_palette_popup!(ds, "curve_palette_popup")
         CImGui.SameLine()
         label = "$(ds.name) ($(round(ds.strain_rate; sigdigits=2))/s)"
         if CImGui.Selectable(label, i == state.active_dataset_idx)
@@ -150,6 +188,15 @@ function render_left_panel!(state::AppState)
             ds.is_true_stress = tt_ref[]
             ds.dirty_true_stress = true
         end
+
+        CImGui.Text("Accent Color")
+        CImGui.SameLine()
+        if CImGui.ColorButton("##active_accent", ds.color,
+                              CImGui.ImGuiColorEditFlags_NoTooltip | CImGui.ImGuiColorEditFlags_NoDragDrop,
+                              CImGui.ImVec2(24, 18))
+            CImGui.OpenPopup("active_accent_popup")
+        end
+        _render_accent_palette_popup!(ds, "active_accent_popup")
     end
 
     CImGui.Separator()

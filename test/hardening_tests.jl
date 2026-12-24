@@ -238,4 +238,19 @@ end
     @test dip_fit.end_slope == 0.0
     @test dip_fit(0.4) == dip_fit(0.2)
 end
+
+@testset "UI State & Palette" begin
+    @test length(SS.CURVE_PALETTE) == 12
+    @test length(unique(SS.CURVE_PALETTE)) == 12
+    # All colors should have moderate-to-dark luminance so they contrast well against the light plot background
+    for c in SS.CURVE_PALETTE
+        lum = 0.2126 * c[1] + 0.7152 * c[2] + 0.0722 * c[3]
+        @test lum < 0.55
+        @test c[4] == 1.0f0
+    end
+
+    st = SS.make_initial_state()
+    @test st.show_toein == false
+    @test st.datasets[1].color == SS.CURVE_PALETTE[1]
+end
         

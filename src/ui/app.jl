@@ -26,6 +26,42 @@ function make_initial_state(data = nothing)
     return state
 end
 
+function _plot_dashed_line!(label::String, x0::Real, y0::Real, x1::Real, y1::Real;
+                            LineColor::CImGui.ImVec4,
+                            LineWeight::Float32 = 1.0f0,
+                            dash_px::Float32 = 8.0f0,
+                            gap_px::Float32 = 5.0f0,
+                            extra_flags::Cint = Cint(0))
+    p0 = ImPlot.PlotToPixels(Float64(x0), Float64(y0))
+    p1 = ImPlot.PlotToPixels(Float64(x1), Float64(y1))
+    px_len = hypot(p1.x - p0.x, p1.y - p0.y)
+    step_px = dash_px + gap_px
+    n_dashes = px_len > 1.0 ? clamp(floor(Int, px_len / step_px), 1, 200) : 1
+
+    xs = Vector{Float64}(undef, 2 * n_dashes)
+    ys = Vector{Float64}(undef, 2 * n_dashes)
+    dx = Float64(x1 - x0)
+    dy = Float64(y1 - y0)
+    for k in 0:(n_dashes - 1)
+        t0 = px_len > 1.0 ? (k * step_px / px_len) : 0.0
+        t1 = px_len > 1.0 ? min(1.0, (k * step_px + dash_px) / px_len) : 1.0
+        idx = 2 * k + 1
+        xs[idx] = Float64(x0) + t0 * dx
+        ys[idx] = Float64(y0) + t0 * dy
+        xs[idx + 1] = Float64(x0) + t1 * dx
+        ys[idx + 1] = Float64(y0) + t1 * dy
+    end
+
+    flags = Cint(ImPlot.ImPlotLineFlags_Segments) | extra_flags
+    spec = ImPlot.ImPlotSpec(;
+        LineColor = LineColor,
+        LineWeight = LineWeight,
+        Flags = flags,
+    )
+    ImPlot.PlotLine(label, xs, ys; spec = spec)
+    return nothing
+end
+
 """
     render_plot!(state::AppState)
 
@@ -47,9 +83,11 @@ function render_plot!(state::AppState)
         for ds in state.datasets
             ds.visible || continue
 
+            c = ds.color
+
             if state.show_raw && !isempty(ds.raw_strain)
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(0.6f0, 0.6f0, 0.6f0, 0.55f0),
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.35f0),
                     LineWeight = 1.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Raw)", ds.raw_strain, ds.raw_stress; spec)
@@ -57,27 +95,27 @@ function render_plot!(state::AppState)
 
             if state.show_engineering && !ds.is_true_stress && !isempty(ds.base_strain)
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(0.35f0, 0.35f0, 0.35f0, 0.5f0),
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.55f0),
                     LineWeight = 1.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Eng)", ds.base_strain, ds.base_stress; spec)
             end
 
             if state.show_true_stress && !isempty(ds.true_strain)
-                c = ds.color
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.85f0),
-                    LineWeight = 1.5f0,
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
+                    LineWeight = 1.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (True)", ds.true_strain, ds.true_stress; spec)
             end
 
             if state.show_hardening_points && !isempty(ds.hard_strain)
                 spec = ImPlot.ImPlotSpec(;
-                    Marker = ImPlot.ImPlotMarker_Circle,
-                    MarkerSize = 4.0f0,
-                    MarkerFillColor = CImGui.ImVec4(0.85f0, 0.2f0, 0.2f0, 0.9f0),
-                    LineColor = CImGui.ImVec4(0.85f0, 0.2f0, 0.2f0, 0.9f0),
+                    Marker = ImPlot.ImPlotMarker_Cross,
+                    MarkerSize = 3.0f0,
+                    MarkerLineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
+                    LineWeight = 1.0f0,
                 )
                 ImPlot.PlotScatter("$(ds.name) (Hardening Pts)", ds.hard_strain, ds.hard_stress; spec)
             end
@@ -85,10 +123,9 @@ function render_plot!(state::AppState)
             if state.show_hardening_fit && ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
                 epi = collect(LinRange(0.0, ds.max_plastic_strain, state.plot_density))
                 ssi = collect(Float64, ds.hardening_fitter.(epi))
-                c = ds.color
                 spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1] * 0.6f0, c[2] * 0.6f0, c[3] * 0.6f0, 1.0f0),
-                    LineWeight = 2.5f0,
+                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 1.0f0),
+                    LineWeight = 2.0f0,
                 )
                 ImPlot.PlotLine("$(ds.name) (Fit)", epi, ssi; spec)
             end
@@ -96,58 +133,71 @@ function render_plot!(state::AppState)
 
         # Active dataset overlays: modulus line, offset line, interactive DragLineX, Bézier
         if active_ds !== nothing && active_ds.visible
+            ac = active_ds.color
             if state.show_modulus_line && active_ds.e_modulus > 0 && !isempty(active_ds.true_stress)
                 E = active_ds.e_modulus
                 smax = maximum(active_ds.true_stress)
                 tmax = min(last(active_ds.true_strain), smax / E)
-                tlin = [0.0, tmax]
-                slin = [0.0, E * tmax]
-                mod_spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(0.9f0, 0.2f0, 0.2f0, 0.8f0),
-                    LineWeight = 1.5f0,
-                )
-                ImPlot.PlotLine("E Modulus", tlin, slin; spec = mod_spec)
+                _plot_dashed_line!("E Modulus", 0.0, 0.0, tmax, E * tmax;
+                                   LineColor = CImGui.ImVec4(ac[1], ac[2], ac[3], 0.85f0),
+                                   LineWeight = 1.5f0)
 
                 if state.show_offset_line
-                    off_spec = ImPlot.ImPlotSpec(;
-                        LineColor = CImGui.ImVec4(0.9f0, 0.2f0, 0.2f0, 0.35f0),
-                        LineWeight = 1.2f0,
-                    )
-                    ImPlot.PlotLine("Offset", tlin .+ active_ds.hardening_offset, slin; spec = off_spec)
+                    off = active_ds.hardening_offset
+                    _plot_dashed_line!("Offset", off, 0.0, tmax + off, E * tmax;
+                                       LineColor = CImGui.ImVec4(ac[1], ac[2], ac[3], 0.45f0),
+                                       LineWeight = 1.0f0)
                 end
             end
 
             if state.show_drag_lines && length(active_ds.base_strain) >= 2
                 max_base = last(active_ds.base_strain)
                 min_gap = max(1e-4, 0.01 * max_base)
+                lims = ImPlot.GetPlotLimits()
+                nofit = Cint(ImPlot.ImPlotItemFlags_NoFit)
 
-                toe_ref = Ref{Cdouble}(active_ds.toein)
-                if ImPlot.DragLineX(1, toe_ref, CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.85f0), 1.5f0)
-                    active_ds.toein = clamp(toe_ref[], 0.0, max(0.0, active_ds.cutoff - min_gap))
-                    active_ds.dirty_true_stress = true
+                if state.show_toein
+                    toe_ref = Ref{Cdouble}(active_ds.toein)
+                    if ImPlot.DragLineX(1, toe_ref, CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.0f0), 1.5f0)
+                        active_ds.toein = clamp(toe_ref[], 0.0, max(0.0, active_ds.cutoff - min_gap))
+                        active_ds.dirty_true_stress = true
+                    end
+                    _plot_dashed_line!("##drag_toe", active_ds.toein, lims.Y.Min, active_ds.toein, lims.Y.Max;
+                                       LineColor = CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.85f0),
+                                       LineWeight = 1.5f0,
+                                       extra_flags = nofit)
                 end
 
                 el_ref = Ref{Cdouble}(active_ds.max_elastic_range)
-                if ImPlot.DragLineX(2, el_ref, CImGui.ImVec4(0.15f0, 0.7f0, 0.2f0, 0.85f0), 1.5f0)
+                if ImPlot.DragLineX(2, el_ref, CImGui.ImVec4(0.15f0, 0.7f0, 0.2f0, 0.0f0), 1.5f0)
                     active_ds.max_elastic_range = clamp(el_ref[], 1e-5, max(1e-5, active_ds.cutoff))
                     active_ds.dirty_modulus = true
                 end
+                _plot_dashed_line!("##drag_el", active_ds.max_elastic_range, lims.Y.Min, active_ds.max_elastic_range, lims.Y.Max;
+                                   LineColor = CImGui.ImVec4(0.15f0, 0.7f0, 0.2f0, 0.85f0),
+                                   LineWeight = 1.5f0,
+                                   extra_flags = nofit)
 
                 cut_ref = Ref{Cdouble}(active_ds.cutoff)
-                if ImPlot.DragLineX(3, cut_ref, CImGui.ImVec4(0.85f0, 0.15f0, 0.15f0, 0.85f0), 1.5f0)
+                if ImPlot.DragLineX(3, cut_ref, CImGui.ImVec4(0.85f0, 0.15f0, 0.15f0, 0.0f0), 1.5f0)
                     active_ds.cutoff = clamp(cut_ref[], active_ds.toein + min_gap, max_base * 1.1)
                     active_ds.dirty_true_stress = true
                 end
+                _plot_dashed_line!("##drag_cut", active_ds.cutoff, lims.Y.Min, active_ds.cutoff, lims.Y.Max;
+                                   LineColor = CImGui.ImVec4(0.85f0, 0.15f0, 0.15f0, 0.85f0),
+                                   LineWeight = 1.5f0,
+                                   extra_flags = nofit)
 
                 if state.show_drag_line_labels
-                    lims = ImPlot.GetPlotLimits()
                     y_span = lims.Y.Max - lims.Y.Min
                     y_toe = lims.Y.Min + 0.94 * y_span
                     y_el  = lims.Y.Min + 0.87 * y_span
                     y_cut = lims.Y.Min + 0.92 * y_span
 
-                    ImPlot.PlotText("Toe-in", active_ds.toein, y_toe, CImGui.ImVec2(28, 0),
-                                    ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.9f0)))
+                    if state.show_toein
+                        ImPlot.PlotText("Toe-in", active_ds.toein, y_toe, CImGui.ImVec2(28, 0),
+                                        ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.1f0, 0.1f0, 0.1f0, 0.9f0)))
+                    end
                     ImPlot.PlotText("Elastic range end", active_ds.max_elastic_range, y_el, CImGui.ImVec2(62, 0),
                                     ImPlot.ImPlotSpec(; LineColor = CImGui.ImVec4(0.12f0, 0.65f0, 0.18f0, 0.95f0)))
                     ImPlot.PlotText("Cutoff strain", active_ds.cutoff, y_cut, CImGui.ImVec2(-52, 0),

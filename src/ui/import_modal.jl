@@ -1,12 +1,3 @@
-const CURVE_PALETTE = NTuple{4, Float32}[
-    (0.12f0, 0.47f0, 0.71f0, 1.0f0),
-    (0.84f0, 0.15f0, 0.16f0, 1.0f0),
-    (0.17f0, 0.63f0, 0.17f0, 1.0f0),
-    (0.58f0, 0.40f0, 0.74f0, 1.0f0),
-    (1.00f0, 0.50f0, 0.05f0, 1.0f0),
-    (0.55f0, 0.34f0, 0.29f0, 1.0f0),
-]
-
 """
     open_import_modal!(state::AppState, filepath::AbstractString) -> Bool
 

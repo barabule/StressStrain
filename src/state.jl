@@ -1,3 +1,18 @@
+const CURVE_PALETTE = NTuple{4, Float32}[
+    (0.12f0, 0.47f0, 0.71f0, 1.0f0), # Blue
+    (0.84f0, 0.15f0, 0.16f0, 1.0f0), # Red
+    (0.17f0, 0.63f0, 0.17f0, 1.0f0), # Green
+    (0.58f0, 0.40f0, 0.74f0, 1.0f0), # Purple
+    (0.90f0, 0.45f0, 0.00f0, 1.0f0), # Orange
+    (0.55f0, 0.34f0, 0.29f0, 1.0f0), # Brown
+    (0.85f0, 0.25f0, 0.55f0, 1.0f0), # Magenta
+    (0.00f0, 0.55f0, 0.55f0, 1.0f0), # Teal
+    (0.50f0, 0.52f0, 0.00f0, 1.0f0), # Olive
+    (0.15f0, 0.20f0, 0.60f0, 1.0f0), # Navy
+    (0.65f0, 0.08f0, 0.18f0, 1.0f0), # Crimson
+    (0.30f0, 0.35f0, 0.40f0, 1.0f0), # Slate
+]
+
 """
     CurveDataset
 
@@ -10,7 +25,7 @@ Base.@kwdef mutable struct CurveDataset
     name::String = "Curve 1"
     strain_rate::Float64 = 1e-3
     visible::Bool = true
-    color::NTuple{4, Float32} = (0.1f0, 0.4f0, 0.8f0, 1.0f0)
+    color::NTuple{4, Float32} = CURVE_PALETTE[1]
 
     # Raw & Base Data
     is_true_stress::Bool = false
@@ -117,6 +132,7 @@ Base.@kwdef mutable struct AppState
     show_modulus_line::Bool = true
     show_offset_line::Bool = true
     show_drag_lines::Bool = true
+    show_toein::Bool = false
     show_drag_line_labels::Bool = true
     plot_density::Int = 500
 
