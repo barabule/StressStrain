@@ -315,8 +315,12 @@ end
 function launch_gui(data = nothing;
                     window_size::Tuple{Int, Int} = (1400, 860),
                     window_title::String = "StressStrain Fitter",
+                    initial_files::AbstractVector{<:AbstractString} = String[],
                     precompile_run::Bool = false)
     state = make_initial_state(data)
+    for f in initial_files
+        push!(state.dropped_files, String(f))
+    end
     precompile_run && return state
 
     CImGui.set_backend(:GlfwOpenGL3)

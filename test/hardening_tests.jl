@@ -545,6 +545,12 @@ end
     @test isfile(joinpath(sep_dir, "HR_true_stress.tsv"))
     # HR curve should reach its own max_plastic_strain (0.25), not restricted to QS (0.15)
     @test occursin("0.25", read(joinpath(sep_dir, "HR_hardening.tsv"), String))
+
+    # Julia app entrypoint (`ssfit`)
+    @test isdefined(SS, :main)
+    @test SS.main(["--help"]) == 0
+    st_app = SS.launch_gui(; precompile_run = true, initial_files = ["dummy_a.csv"])
+    @test st_app.dropped_files == ["dummy_a.csv"]
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

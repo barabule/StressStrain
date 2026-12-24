@@ -34,6 +34,22 @@ export fit_constrained_hardening, fit_multirate_curves
 export ISpline, FittedISplineHardening, FittedSplineHardening
 export export_dataset_csv, export_multirate_card, export_material_card, unit_scales
 
+"""
+    main(args::Vector{String}) -> Cint
+
+CLI entrypoint for the `ssfit` Julia app.
+"""
+function (@main)(args::Vector{String})
+    if "--help" in args || "-h" in args
+        println("Usage: ssfit [file1 file2 ...]")
+        println("Launch the StressStrain interactive curve fitting GUI.")
+        return 0
+    end
+    files = filter(isfile, args)
+    launch_gui(; initial_files = files)
+    return 0
+end
+
 # PrecompileTools workload deactivated for now during CImGui transition.
 
 end # module StressStrain
