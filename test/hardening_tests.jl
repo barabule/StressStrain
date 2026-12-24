@@ -272,6 +272,18 @@ end
     @test et[1] == 0.0 && sf[1] == 0.0
     @test et[2] ≈ sf[2] / st.datasets[1].e_modulus
     @test et[end] ≈ st.datasets[1].max_plastic_strain + sf[end] / st.datasets[1].e_modulus
+
+    # Sort by strain rate (tie-break by name) and toggle ascending/descending
+    s_a = SS.CurveDataset(; id = 1, name = "Beta", strain_rate = 10.0, raw_strain = [0.0, 0.1], raw_stress = [0.0, 100.0])
+    s_b = SS.CurveDataset(; id = 2, name = "Alpha", strain_rate = 10.0, raw_strain = [0.0, 0.1], raw_stress = [0.0, 100.0])
+    s_c = SS.CurveDataset(; id = 3, name = "QS", strain_rate = 0.01, raw_strain = [0.0, 0.1], raw_stress = [0.0, 100.0])
+    st_sort = SS.AppState(; datasets = [s_a, s_b, s_c], active_dataset_idx = 1)
+    @test SS.sort_datasets!(st_sort)
+    @test [d.name for d in st_sort.datasets] == ["QS", "Alpha", "Beta"]
+    @test SS.active_dataset(st_sort) === s_a
+    @test SS.sort_datasets!(st_sort)
+    @test [d.name for d in st_sort.datasets] == ["Alpha", "Beta", "QS"]
+    @test SS.active_dataset(st_sort) === s_a
 end
 
 @testset "Material Card Export (LS-DYNA MAT_024)" begin
@@ -395,5 +407,27 @@ end
     # Both curves in MAT_089 should end at the same overlapping true strain
     et_end1 = d1.max_plastic_strain + Float64(d1.hardening_fitter(d1.max_plastic_strain)) / d1.e_modulus
     @test count(string(round(et_end1; sigdigits = 8)), txt89) == 2
+
+    # Radioss / OpenCourant LAW36
+    @test SS.solver_file_filter("Radioss / OpenCourant") == "rad"
+    card36 = SS.ExportCardModalState(;
+        solver = "Radioss / OpenCourant",
+        model = "LAW36",
+        title = "Steel_Law36",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85,
+        mid = 36,
+        cid_offset = 400,
+        viscoplastic = true,
+    )
+    out36 = SS.export_material_card(st, card36; folder = tmpdir, density = 6)
+    txt36 = read(out36, String)
+    @test occursin("/MAT/LAW36/36", txt36)
+    @test occursin("Steel_Law36", txt36)
+    @test occursin("7.85e-6", txt36)
+    @test occursin("/FUNCT/400", txt36) && occursin("/FUNCT/401", txt36)
+    @test occursin("/END", txt36)
 end
         

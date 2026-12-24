@@ -133,6 +133,7 @@ Base.@kwdef mutable struct AppState
     material_name::String = "Material"
     datasets::Vector{CurveDataset} = CurveDataset[]
     active_dataset_idx::Int = 1
+    sort_curves_ascending::Bool = true
 
     # Multi-rate & Physics Constraints
     joint_fit_mode::Bool = false

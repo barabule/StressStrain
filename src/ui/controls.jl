@@ -136,6 +136,19 @@ function move_dataset!(state::AppState, from_idx::Int, to_idx::Int)
     return true
 end
 
+function sort_datasets!(state::AppState)
+    length(state.datasets) > 1 || return false
+    ads = active_dataset(state)
+    asc = state.sort_curves_ascending
+    sort!(state.datasets; by = d -> (asc ? d.strain_rate : -d.strain_rate, d.name))
+    if ads !== nothing
+        idx = findfirst(d -> d === ads, state.datasets)
+        idx !== nothing && (state.active_dataset_idx = idx)
+    end
+    state.sort_curves_ascending = !asc
+    return true
+end
+
 function render_left_panel!(state::AppState)
     CImGui.Text("Material Overview")
     changed, new_mat = _input_text_string("Material", state.material_name)
@@ -143,6 +156,13 @@ function render_left_panel!(state::AppState)
 
     CImGui.Separator()
     CImGui.Text("Loaded Curves ($(length(state.datasets)))")
+    if length(state.datasets) > 1
+        CImGui.SameLine()
+        sort_lbl = state.sort_curves_ascending ? "Sort ^" : "Sort v"
+        if CImGui.SmallButton(sort_lbl)
+            sort_datasets!(state)
+        end
+    end
 
     n_curves = length(state.datasets)
     pending_move = nothing
@@ -494,8 +514,10 @@ function _combo_string(label::String, current::String, options::AbstractVector{S
     return selected
 end
 
-function _render_solver_model_options!(card::ExportCardModalState, ::Val{Symbol("LS-DYNA")},
-                                      ::Union{Val{:MAT_024}, Val{:MAT_089}}, n_visible::Int)
+function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Union{Val{Symbol("LS-DYNA")}, Val{Symbol("Radioss / OpenCourant")}},
+                                      ::Union{Val{:MAT_024}, Val{:MAT_089}, Val{:LAW36}},
+                                      n_visible::Int)
     t_changed, new_title = _input_text_string("Material Title", card.title)
     t_changed && (card.title = new_title)
 
@@ -567,9 +589,13 @@ function render_export_card_modal!(state::AppState)
         n_visible = length(valid_curves)
         CImGui.Text("Active (visible) fitted curves to export: $n_visible")
         if n_visible == 1
-            CImGui.TextDisabled("Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))")
+            desc = card.solver == "LS-DYNA" ? "Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))" :
+                                              "Single curve -> /FUNCT/$(card.cid_offset)"
+            CImGui.TextDisabled(desc)
         elseif n_visible > 1
-            CImGui.TextDisabled("Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))")
+            desc = card.solver == "LS-DYNA" ? "Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))" :
+                                              "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
+            CImGui.TextDisabled(desc)
         end
 
         CImGui.Separator()

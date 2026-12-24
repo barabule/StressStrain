@@ -54,9 +54,11 @@ end
 
 const SOLVER_MODELS = Dict{String, Vector{String}}(
     "LS-DYNA" => ["MAT_024", "MAT_089"],
+    "Radioss / OpenCourant" => ["LAW36"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
+solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
@@ -281,6 +283,91 @@ function export_material_card(::Val{Symbol("LS-DYNA")}, ::Val{:MAT_089},
         end
 
         println(io, "*END")
+    end
+
+    return outpath
+end
+
+function _fmt_rad20(val::Real)
+    return lpad(string(round(Float64(val); sigdigits = 8)), 20)
+end
+
+function export_material_card(::Val{Symbol("Radioss / OpenCourant")}, ::Val{:LAW36},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * 1e-9 * scales.density
+    active_ds = active_dataset(state)
+    ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
+    e_mod = ref_ds.e_modulus * scales.stress
+    ep_max = minimum(d -> d.max_plastic_strain, valid)
+    eps_grid = collect(LinRange(0.0, ep_max, density))
+
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_law36.rad")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    n_funct = length(valid)
+    vp_flag = card.viscoplastic ? 1 : 0
+
+    open(outpath, "w") do io
+        println(io, "#RADIOSS STARTER")
+        println(io, "/MAT/LAW36/$(card.mid)")
+        println(io, card.title)
+        println(io, "#              RHO_I")
+        println(io, _fmt_rad20(ro))
+        println(io, "#                  E                  nu           Eps_p_max               Eps_t               Eps_m")
+        println(io, _fmt_rad20(e_mod), _fmt_rad20(card.poisson), _fmt_rad20(0.0), _fmt_rad20(0.0), _fmt_rad20(0.0))
+        println(io, "#  N_funct             F_scale             Eps_dot       ICC  F_smooth              C_hard      I_VP")
+        println(io, _fmt_dyna_int(n_funct),
+                    _fmt_rad20(1.0),
+                    _fmt_rad20(0.0),
+                    _fmt_dyna_int(0),
+                    _fmt_dyna_int(0),
+                    _fmt_rad20(0.0),
+                    _fmt_dyna_int(vp_flag))
+
+        # Curve IDs (10 chars each, up to 10 per line)
+        println(io, "#  fct_IDs")
+        for (idx, _) in enumerate(valid)
+            lcid = card.cid_offset + idx - 1
+            print(io, _fmt_dyna_int(lcid))
+            (idx % 10 == 0 || idx == n_funct) && println(io)
+        end
+
+        # Strain rates (20 chars each, up to 5 per line)
+        println(io, "#  Eps_dot_i")
+        for (idx, ds) in enumerate(valid)
+            sr_scaled = ds.strain_rate * scales.strain_rate
+            sr_val = card.log_strain_rate ? log(sr_scaled) : sr_scaled
+            print(io, _fmt_rad20(sr_val))
+            (idx % 5 == 0 || idx == n_funct) && println(io)
+        end
+
+        for (idx, ds) in enumerate(valid)
+            lcid = card.cid_offset + idx - 1
+            sig = Float64.(ds.hardening_fitter.(eps_grid)) .* scales.stress
+            println(io, "/FUNCT/$(lcid)")
+            println(io, "$(card.title) - $(ds.name) (sr=$(ds.strain_rate)/s)")
+            println(io, "#                  X                   Y")
+            for (e, s) in zip(eps_grid, sig)
+                println(io, _fmt_rad20(e), _fmt_rad20(s))
+            end
+        end
+
+        println(io, "/END")
     end
 
     return outpath
