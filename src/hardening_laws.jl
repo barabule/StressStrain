@@ -747,7 +747,7 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
     res = Optim.optimize(joint_objective, p0, NelderMead(), Optim.Options(iterations = maxiter))
     p_opt = max.(Optim.minimizer(res), lb_all)
 
-    return [begin
+    results = Vector{Any}([begin
         len = length(lb_blocks[i])
         pi = collect(Float64, view(p_opt, (offsets[i] + 1):(offsets[i] + len)))
         if funcs[i] == ISpline
@@ -759,5 +759,67 @@ function fit_multirate_curves(funcs::AbstractVector, datas::AbstractVector, rate
         else
             FittedHardeningCurve(funcs[i], pi)
         end
-    end for i in 1:n]
+    end for i in 1:n])
+
+    if enforce_non_crossing && n >= 2
+        _adjust_noncrossing_downward!(results, order, rates, emax, min_rate_gap, enforce_monotonicity)
+    end
+
+    return results
+end
+
+function _max_noncrossing_slope(y_last::Float64, x_last::Float64, f_hi, emax::Float64, min_rate_gap::Float64)
+    emax <= x_last && return Inf
+    s_max = Inf
+    for t in LinRange(x_last, emax, 100)
+        t <= x_last && continue
+        allowed = (Float64(f_hi(t)) - min_rate_gap - y_last) / (t - x_last)
+        s_max = min(s_max, allowed)
+    end
+    return max(0.0, s_max)
+end
+
+function _adjust_noncrossing_downward!(results::Vector, order::Vector{Int}, rates::AbstractVector{<:Real},
+                                       emax::Float64, min_rate_gap::Float64, enforce_monotonicity::Bool)
+    n = length(results)
+    for k in (n - 1):-1:1
+        idx_lo, idx_hi = order[k], order[k + 1]
+        rates[idx_hi] > rates[idx_lo] || continue
+        f_lo = results[idx_lo]
+        f_hi = results[idx_hi]
+
+        if f_lo isa FittedSplineHardening
+            yk = copy(f_lo.y_knots)
+            changed_knots = false
+            for j in eachindex(yk)
+                cap = Float64(f_hi(f_lo.x_knots[j])) - min_rate_gap
+                if yk[j] > cap
+                    yk[j] = cap
+                    changed_knots = true
+                end
+            end
+            if changed_knots
+                if enforce_monotonicity
+                    for j in 2:length(yk)
+                        yk[j] = max(yk[j], yk[j - 1])
+                    end
+                end
+                itp = _build_spline(f_lo.func, yk, f_lo.x_knots)
+                f_lo = FittedSplineHardening(f_lo.func, itp, f_lo.x_knots, yk)
+            end
+            s_max = _max_noncrossing_slope(f_lo.y_last, f_lo.x_last, f_hi, emax, min_rate_gap)
+            if f_lo.end_slope > s_max
+                f_lo = FittedSplineHardening(f_lo.func, f_lo.itp, f_lo.x_knots, f_lo.y_knots,
+                                             f_lo.x_last, f_lo.y_last, s_max)
+            end
+            results[idx_lo] = f_lo
+        elseif f_lo isa FittedISplineHardening
+            s_max = _max_noncrossing_slope(f_lo.y_last, f_lo.x_last, f_hi, emax, min_rate_gap)
+            if f_lo.end_slope > s_max
+                results[idx_lo] = FittedISplineHardening(f_lo.sigma_y, f_lo.coeffs, f_lo.breaks, f_lo.k,
+                                                        f_lo.x_last, f_lo.y_last, s_max)
+            end
+        end
+    end
+    return results
 end

@@ -430,4 +430,27 @@ end
     @test occursin("/FUNCT/400", txt36) && occursin("/FUNCT/401", txt36)
     @test occursin("/END", txt36)
 end
+
+@testset "Non-Parametric Extrapolation Non-Crossing" begin
+    # Construct 3 spline curves where lower-rate curves have steeper end_slope that would cross higher-rate curves
+    xk = collect(LinRange(0.0, 0.2, 5))
+    yk_hi = [200.0, 240.0, 260.0, 270.0, 275.0]
+    yk_mid = [180.0, 215.0, 235.0, 250.0, 268.0]
+    yk_lo = [160.0, 195.0, 215.0, 235.0, 260.0]
+
+    f_hi = SS.FittedSplineHardening(PCHIPInterpolation, PCHIPInterpolation(yk_hi, xk), xk, yk_hi)
+    f_mid = SS.FittedSplineHardening(PCHIPInterpolation, PCHIPInterpolation(yk_mid, xk), xk, yk_mid)
+    f_lo = SS.FittedSplineHardening(PCHIPInterpolation, PCHIPInterpolation(yk_lo, xk), xk, yk_lo)
+
+    results = Any[f_lo, f_mid, f_hi]
+    rates = [0.01, 1.0, 100.0]
+    emax = 0.6
+    # Before adjustment, extrapolation up to 0.6 crosses
+    ok_before, _, _ = SS.check_rate_ordering(results, rates, collect(LinRange(0.0, emax, 100)))
+    @test !ok_before
+
+    SS._adjust_noncrossing_downward!(results, [1, 2, 3], rates, emax, 1e-3, true)
+    ok_after, _, _ = SS.check_rate_ordering(results, rates, collect(LinRange(0.0, emax, 100)))
+    @test ok_after
+end
         
