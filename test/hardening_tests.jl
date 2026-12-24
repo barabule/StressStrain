@@ -449,6 +449,27 @@ end
     @test occursin("MP,DENS,55,7.85e-6", txt_apdl)
     @test occursin("TB,MISO,55,1,6", txt_apdl)
     @test occursin("TB,RATE,55,1,2", txt_apdl)
+
+    # PAM-CRASH MAT103
+    @test SS.solver_file_filter("PAM-CRASH") == "pc"
+    card_pc = SS.ExportCardModalState(;
+        solver = "PAM-CRASH",
+        model = "MAT103",
+        title = "Steel_PC103",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 7.85,
+        mid = 103,
+        cid_offset = 500,
+    )
+    out_pc = SS.export_material_card(st, card_pc; folder = tmpdir, density = 6)
+    txt_pc = read(out_pc, String)
+    @test occursin("MATER / 103 / 103", txt_pc)
+    @test occursin("Steel_PC103", txt_pc)
+    @test occursin("7.85e-6", txt_pc)
+    @test occursin("FUNCT / 500", txt_pc) && occursin("FUNCT / 501", txt_pc)
+    @test occursin("END", txt_pc)
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

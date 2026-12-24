@@ -56,11 +56,13 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "LS-DYNA" => ["MAT_024", "MAT_089"],
     "Radioss / OpenCourant" => ["LAW36"],
     "ANSYS APDL" => ["MISO"],
+    "PAM-CRASH" => ["MAT103"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
 solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
 solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
+solver_file_filter(::Val{Symbol("PAM-CRASH")}) = "pc"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
@@ -442,6 +444,71 @@ function export_material_card(::Val{Symbol("ANSYS APDL")}, ::Val{:MISO},
                 println(io, "TBPT,,$(round(sr_val; sigdigits = 8)),$(round(rate_scale; sigdigits = 8))")
             end
         end
+    end
+
+    return outpath
+end
+
+function _fmt_pc16(val::Real)
+    return lpad(string(round(Float64(val); sigdigits = 8)), 16)
+end
+
+function export_material_card(::Val{Symbol("PAM-CRASH")}, ::Val{:MAT103},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    ro = card.density * 1e-9 * scales.density
+    active_ds = active_dataset(state)
+    ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
+    e_mod = ref_ds.e_modulus * scales.stress
+    ep_max = minimum(d -> d.max_plastic_strain, valid)
+    eps_grid = collect(LinRange(0.0, ep_max, density))
+
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_mat103.pc")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    open(outpath, "w") do io
+        println(io, "\$ PAM-CRASH Material Card: $(card.title)")
+        println(io, "MATER / $(card.mid) / 103")
+        println(io, "NAME $(card.title)")
+        println(io, "\$#          RHO0               E              NU")
+        println(io, _fmt_pc16(ro), _fmt_pc16(e_mod), _fmt_pc16(card.poisson))
+        println(io, "\$#         ITYPE           NFUNC             IVP")
+        itype = length(valid) == 1 ? 1 : 2
+        ivp = card.viscoplastic ? 1 : 0
+        println(io, _fmt_dyna_int(itype), _fmt_dyna_int(length(valid)), _fmt_dyna_int(ivp))
+
+        for (idx, ds) in enumerate(valid)
+            lcid = card.cid_offset + idx - 1
+            sr_scaled = ds.strain_rate * scales.strain_rate
+            sr_val = card.log_strain_rate ? log(sr_scaled) : sr_scaled
+            println(io, _fmt_pc16(sr_val), _fmt_dyna_int(lcid))
+        end
+
+        for (idx, ds) in enumerate(valid)
+            lcid = card.cid_offset + idx - 1
+            sig = Float64.(ds.hardening_fitter.(eps_grid)) .* scales.stress
+            println(io, "FUNCT / $(lcid)")
+            println(io, "NAME $(card.title) - $(ds.name) (sr=$(ds.strain_rate)/s)")
+            for (e, s) in zip(eps_grid, sig)
+                println(io, _fmt_pc16(e), _fmt_pc16(s))
+            end
+        end
+
+        println(io, "END")
     end
 
     return outpath

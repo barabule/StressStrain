@@ -515,8 +515,8 @@ function _combo_string(label::String, current::String, options::AbstractVector{S
 end
 
 function _render_solver_model_options!(card::ExportCardModalState,
-                                      ::Union{Val{Symbol("LS-DYNA")}, Val{Symbol("Radioss / OpenCourant")}},
-                                      ::Union{Val{:MAT_024}, Val{:MAT_089}, Val{:LAW36}},
+                                      ::Union{Val{Symbol("LS-DYNA")}, Val{Symbol("Radioss / OpenCourant")}, Val{Symbol("PAM-CRASH")}},
+                                      ::Union{Val{:MAT_024}, Val{:MAT_089}, Val{:LAW36}, Val{:MAT103}},
                                       n_visible::Int)
     _render_common_card_fields!(card, n_visible; show_ids = true, show_vp = true, show_true_stress = false)
 end
@@ -612,11 +612,13 @@ function render_export_card_modal!(state::AppState)
         if n_visible == 1
             desc = card.solver == "LS-DYNA" ? "Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))" :
                    card.solver == "ANSYS APDL" ? "Single curve -> TB,MISO (MAT = $(card.mid))" :
+                   card.solver == "PAM-CRASH" ? "Single curve -> FUNCT / $(card.cid_offset)" :
                                                  "Single curve -> /FUNCT/$(card.cid_offset)"
             CImGui.TextDisabled(desc)
         elseif n_visible > 1
             desc = card.solver == "LS-DYNA" ? "Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))" :
                    card.solver == "ANSYS APDL" ? "Multiple curves -> TB,MISO + TB,RATE (MAT = $(card.mid))" :
+                   card.solver == "PAM-CRASH" ? "Multiple curves -> MATER / $(card.mid) / 103 (FUNCT / $(card.cid_offset)..$(card.cid_offset + n_visible - 1))" :
                                                  "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
         end
