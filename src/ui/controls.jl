@@ -494,17 +494,17 @@ function _combo_string(label::String, current::String, options::AbstractVector{S
     return selected
 end
 
-function _render_solver_model_options!(card::ExportCardModalState, ::Val{Symbol("LS-DYNA")}, ::Val{:MAT_024},
-                                      n_visible::Int)
+function _render_solver_model_options!(card::ExportCardModalState, ::Val{Symbol("LS-DYNA")},
+                                      ::Union{Val{:MAT_024}, Val{:MAT_089}}, n_visible::Int)
     t_changed, new_title = _input_text_string("Material Title", card.title)
     t_changed && (card.title = new_title)
 
     scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
     ro_ref = Ref{Cdouble}(card.density)
-    if CImGui.InputDouble("Density [tonne/mm^3]", ro_ref, 0.0, 0.0, "%.4g")
+    if CImGui.InputDouble("Density [g/cm^3]", ro_ref, 0.0, 0.0, "%.4g")
         card.density = max(0.0, ro_ref[])
     end
-    CImGui.TextDisabled("Export density: $(round(card.density * scales.density; sigdigits = 4)) $(card.mass_unit)/$(card.length_unit)^3")
+    CImGui.TextDisabled("Export density: $(round(card.density * 1e-9 * scales.density; sigdigits = 4)) $(card.mass_unit)/$(card.length_unit)^3")
 
     pr_ref = Ref{Cdouble}(card.poisson)
     if CImGui.InputDouble("Poisson Ratio", pr_ref, 0.0, 0.0, "%.4g")

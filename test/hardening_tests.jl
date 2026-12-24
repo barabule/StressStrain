@@ -300,7 +300,7 @@ end
     tmpdir = mktempdir()
     card1 = SS.ExportCardModalState(;
         title = "Steel_Single",
-        density = 7.85e-9,
+        density = 7.85,
         mid = 10,
         cid_offset = 100,
         viscoplastic = true,
@@ -319,7 +319,7 @@ end
         length_unit = "mm",
         time_unit = "ms",
         mass_unit = "kg",
-        density = 7.85e-9,
+        density = 7.85,
         mid = 20,
         cid_offset = 200,
         viscoplastic = false,
@@ -353,5 +353,47 @@ end
     out_custom = SS.export_material_card(st, card1; outpath = custom_path, density = 10)
     @test out_custom == custom_path
     @test isfile(custom_path)
+
+    # LS-DYNA MAT_089: uses max E of active (visible) curves & reconstructed true stress-strain curves
+    st.sync_modulus = false
+    d1.e_modulus = 180_000.0
+    d1.is_fixed_modulus = true
+    d1.max_plastic_strain = 0.15
+    d2.e_modulus = 220_000.0
+    d2.is_fixed_modulus = true
+    d2.max_plastic_strain = 0.25
+    d3.e_modulus = 300_000.0 # hidden, should be ignored
+    SS.update_dirty!(st)
+
+    # Verify MAT_024 shared x-grid up to min(max_plastic_strain) = 0.15
+    out24_shared = SS.export_material_card(st, card2; folder = tmpdir, density = 6)
+    txt24_shared = read(out24_shared, String)
+    @test occursin("                0.15", txt24_shared)
+    @test !occursin("                0.25", txt24_shared)
+
+    card89 = SS.ExportCardModalState(;
+        solver = "LS-DYNA",
+        model = "MAT_089",
+        title = "Polymer_Test",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        density = 1.2,
+        mid = 89,
+        cid_offset = 300,
+        viscoplastic = true,
+    )
+    out89 = SS.export_material_card(st, card89; folder = tmpdir, density = 10)
+    txt89 = read(out89, String)
+    @test occursin("*MAT_PLASTICITY_POLYMER_TITLE", txt89)
+    @test occursin("Polymer_Test", txt89)
+    @test occursin("    1.2e-6", txt89)
+    # max E among visible (220_000 MPa) * 1e-3 (mm-ms-kg) = 220.0
+    @test occursin("     220.0", txt89)
+    @test occursin("*DEFINE_TABLE_2D", txt89)
+    @test occursin("301", txt89) && occursin("302", txt89)
+    # Both curves in MAT_089 should end at the same overlapping true strain
+    et_end1 = d1.max_plastic_strain + Float64(d1.hardening_fitter(d1.max_plastic_strain)) / d1.e_modulus
+    @test count(string(round(et_end1; sigdigits = 8)), txt89) == 2
 end
         

@@ -116,7 +116,7 @@ Base.@kwdef mutable struct ExportCardModalState
     time_unit::String = "s"
     mass_unit::String = "tonne"
     title::String = "Material"
-    density::Float64 = 7.85e-9
+    density::Float64 = 7.85
     poisson::Float64 = 0.3
     mid::Int = 1
     cid_offset::Int = 1
@@ -173,6 +173,21 @@ Base.@kwdef mutable struct AppState
 
     # File drop queue (populated by GLFW drop callback)
     dropped_files::Vector{String} = String[]
+end
+
+"""
+    reconstructed_true_stress_curve(ds::CurveDataset, n::Int) -> Tuple{Vector{Float64}, Vector{Float64}}
+
+Reconstruct the true stress-strain curve `(true_strain, true_stress)` from `ds.e_modulus`
+and `ds.hardening_fitter`, starting at `(0.0, 0.0)`.
+"""
+function reconstructed_true_stress_curve(ds::CurveDataset, n::Int)
+    ep = collect(LinRange(0.0, ds.max_plastic_strain, n))
+    sf = collect(Float64, ds.hardening_fitter.(ep))
+    et = ep .+ sf ./ ds.e_modulus
+    pushfirst!(et, 0.0)
+    pushfirst!(sf, 0.0)
+    return (et, sf)
 end
 
 """
