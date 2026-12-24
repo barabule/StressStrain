@@ -136,6 +136,7 @@ Base.@kwdef mutable struct AppState
 
     # Multi-rate & Physics Constraints
     joint_fit_mode::Bool = false
+    sync_modulus::Bool = false
     enforce_monotonicity::Bool = true
     enforce_non_crossing::Bool = true
     inflection_penalty::Float64 = 0.0
@@ -307,6 +308,26 @@ function validate_state!(state::AppState)
 end
 
 """
+    sync_active_modulus!(state::AppState)
+
+Synchronize `e_modulus` from the active dataset to all other visible datasets.
+"""
+function sync_active_modulus!(state::AppState)
+    ads = active_dataset(state)
+    (ads === nothing || ads.e_modulus <= 0) && return nothing
+    for d in state.datasets
+        if d !== ads && d.visible
+            if d.e_modulus != ads.e_modulus || !d.is_fixed_modulus
+                d.e_modulus = ads.e_modulus
+                d.is_fixed_modulus = true
+                d.dirty_hardening_portion = true
+            end
+        end
+    end
+    return nothing
+end
+
+"""
     update_dirty!(state::AppState)
 
 Recompute all datasets in `state` that have pending dirty flags, optionally
@@ -314,6 +335,17 @@ performing coupled multi-rate constrained fitting, and update validation metrics
 """
 function update_dirty!(state::AppState)
     any_dirty = false
+    if state.sync_modulus
+        ads = active_dataset(state)
+        if ads !== nothing && (ads.dirty_true_stress || ads.dirty_modulus || ads.dirty_hardening_portion || ads.dirty_fit)
+            any_dirty = true
+            recompute_dataset!(ads;
+                               enforce_monotonicity = state.enforce_monotonicity,
+                               inflection_penalty = state.inflection_penalty)
+        end
+        sync_active_modulus!(state)
+    end
+
     for ds in state.datasets
         if ds.dirty_true_stress || ds.dirty_modulus || ds.dirty_hardening_portion || ds.dirty_fit
             any_dirty = true

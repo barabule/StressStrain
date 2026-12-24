@@ -337,6 +337,12 @@ function render_right_panel!(state::AppState)
         if CImGui.Checkbox("Fix Modulus", fix_ref)
             ds.is_fixed_modulus = fix_ref[]
         end
+        CImGui.SameLine()
+        sync_ref = Ref{Bool}(state.sync_modulus)
+        if CImGui.Checkbox("Sync", sync_ref)
+            state.sync_modulus = sync_ref[]
+            state.sync_modulus && sync_active_modulus!(state)
+        end
 
         e_ref = Ref{Cdouble}(ds.e_modulus)
         if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g",
@@ -572,10 +578,21 @@ function render_export_card_modal!(state::AppState)
         CImGui.Separator()
         if CImGui.Button("Export")
             try
-                outpath = export_material_card(state, card)
-                _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
-                state.export_card_modal = nothing
-                CImGui.CloseCurrentPopup()
+                ext = solver_file_filter(card.solver)
+                safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+                default_path = joinpath(state.export_folder, "$(safe_title)_$(lowercase(card.model)).$(ext)")
+                picked = NativeFileDialog.save_file(default_path; filterlist = ext)
+                _force_c_locale!()
+                if !isempty(picked)
+                    if isempty(splitext(picked)[2])
+                        picked = "$(picked).$(ext)"
+                    end
+                    outpath = export_material_card(state, card; outpath = picked)
+                    state.export_folder = dirname(outpath)
+                    _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
+                    state.export_card_modal = nothing
+                    CImGui.CloseCurrentPopup()
+                end
             catch e
                 _EXPORT_STATUS[] = "Card export failed: $e"
             end

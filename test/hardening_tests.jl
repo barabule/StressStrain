@@ -332,5 +332,26 @@ end
     @test occursin("201", txt2) && occursin("202", txt2)
     # 100 /s * 1e-3 = 0.1 /ms -> ln(0.1) ≈ -2.3025851
     @test occursin("-2.302585", txt2)
+
+    # Sync modulus across visible curves
+    d3 = SS.CurveDataset(; id = 3, name = "Hidden", strain_rate = 10.0, is_true_stress = true,
+                         visible = false, e_modulus = 70_000.0, is_fixed_modulus = true,
+                         raw_strain = ep .+ s1 ./ 70_000.0, raw_stress = s1)
+    push!(st.datasets, d3)
+    st.active_dataset_idx = 1
+    st.sync_modulus = true
+    d1.e_modulus = 210_000.0
+    d1.is_fixed_modulus = true
+    d1.dirty_hardening_portion = true
+    SS.update_dirty!(st)
+    @test d2.e_modulus == 210_000.0
+    @test d2.is_fixed_modulus == true
+    @test d3.e_modulus == 70_000.0 # hidden curve untouched
+
+    @test SS.solver_file_filter("LS-DYNA") == "k"
+    custom_path = joinpath(tmpdir, "custom_card_name.k")
+    out_custom = SS.export_material_card(st, card1; outpath = custom_path, density = 10)
+    @test out_custom == custom_path
+    @test isfile(custom_path)
 end
         

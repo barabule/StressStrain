@@ -56,6 +56,9 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "LS-DYNA" => ["MAT_024"],
 )
 
+solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
+solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
+
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
 const TIME_UNITS   = Dict("s" => 1.0, "ms" => 1e3)
 const MASS_UNITS   = Dict("tonne" => 1.0, "kg" => 1e3, "g" => 1e6)
@@ -124,14 +127,16 @@ Export a solver material card for all visible, fitted datasets in `state`
 using the unit system and parameters configured in `card`. Returns the written file path.
 """
 function export_material_card(state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
                               folder::AbstractString = state.export_folder,
                               density::Int = state.export_density)
     return export_material_card(Val(Symbol(card.solver)), Val(Symbol(card.model)),
-                                state, card; folder = folder, density = density)
+                                state, card; outpath = outpath, folder = folder, density = density)
 end
 
 function export_material_card(::Val{Symbol("LS-DYNA")}, ::Val{:MAT_024},
                               state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
                               folder::AbstractString = state.export_folder,
                               density::Int = state.export_density)
     valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
@@ -145,9 +150,14 @@ function export_material_card(::Val{Symbol("LS-DYNA")}, ::Val{:MAT_024},
     ref_ds = (active_ds !== nothing && active_ds in valid) ? active_ds : first(valid)
     e_mod = ref_ds.e_modulus * scales.stress
 
-    mkpath(folder)
-    safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
-    outpath = joinpath(folder, "$(safe_title)_mat24.k")
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_mat24.k")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
 
     open(outpath, "w") do io
         println(io, "*KEYWORD")
