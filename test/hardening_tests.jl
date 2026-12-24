@@ -252,5 +252,18 @@ end
     st = SS.make_initial_state()
     @test st.show_toein == false
     @test st.datasets[1].color == SS.CURVE_PALETTE[1]
+    @test !SS.move_dataset!(st, 1, 2)
+
+    d1 = SS.CurveDataset(; id = 1, name = "A", raw_strain = [0.0, 0.1], raw_stress = [0.0, 100.0])
+    d2 = SS.CurveDataset(; id = 2, name = "B", raw_strain = [0.0, 0.1], raw_stress = [0.0, 120.0])
+    d3 = SS.CurveDataset(; id = 3, name = "C", raw_strain = [0.0, 0.1], raw_stress = [0.0, 140.0])
+    st3 = SS.AppState(; datasets = [d1, d2, d3], active_dataset_idx = 2)
+    @test SS.move_dataset!(st3, 2, 1)
+    @test [d.name for d in st3.datasets] == ["B", "A", "C"]
+    @test st3.active_dataset_idx == 1
+    @test !SS.move_dataset!(st3, 1, 0)
+    @test SS.move_dataset!(st3, 1, 2)
+    @test [d.name for d in st3.datasets] == ["A", "B", "C"]
+    @test st3.active_dataset_idx == 2
 end
         

@@ -43,7 +43,6 @@ const _VIEW_TOGGLES = (
     ("Offset Line", :show_offset_line),
     ("Interactive Drag Lines", :show_drag_lines),
     ("Toe-in Line", :show_toein),
-    ("Drag Line Labels", :show_drag_line_labels),
 )
 
 function render_menu_bar!(state::AppState)
@@ -124,6 +123,18 @@ function _render_accent_palette_popup!(ds::CurveDataset, popup_id::String)
     return nothing
 end
 
+function move_dataset!(state::AppState, from_idx::Int, to_idx::Int)
+    n = length(state.datasets)
+    (1 <= from_idx <= n && 1 <= to_idx <= n && from_idx != to_idx) || return false
+    state.datasets[from_idx], state.datasets[to_idx] = state.datasets[to_idx], state.datasets[from_idx]
+    if state.active_dataset_idx == from_idx
+        state.active_dataset_idx = to_idx
+    elseif state.active_dataset_idx == to_idx
+        state.active_dataset_idx = from_idx
+    end
+    return true
+end
+
 function render_left_panel!(state::AppState)
     CImGui.Text("Material Overview")
     changed, new_mat = _input_text_string("Material", state.material_name)
@@ -132,8 +143,15 @@ function render_left_panel!(state::AppState)
     CImGui.Separator()
     CImGui.Text("Loaded Curves ($(length(state.datasets)))")
 
+    n_curves = length(state.datasets)
+    pending_move = nothing
     for i in eachindex(state.datasets)
         ds = state.datasets[i]
+        is_selected = (i == state.active_dataset_idx)
+        can_up = is_selected && n_curves > 1 && i > 1
+        can_down = is_selected && n_curves > 1 && i < n_curves
+        num_btns = Int(can_up) + Int(can_down)
+
         CImGui.PushID(ds.id)
         vis_ref = Ref{Bool}(ds.visible)
         if CImGui.Checkbox("##vis", vis_ref)
@@ -149,10 +167,34 @@ function render_left_panel!(state::AppState)
         _render_accent_palette_popup!(ds, "curve_palette_popup")
         CImGui.SameLine()
         label = "$(ds.name) ($(round(ds.strain_rate; sigdigits=2))/s)"
-        if CImGui.Selectable(label, i == state.active_dataset_idx)
-            state.active_dataset_idx = i
+        if num_btns > 0
+            avail_w = CImGui.GetContentRegionAvail().x
+            btn_w = CImGui.GetFrameHeight()
+            sel_w = max(40.0f0, avail_w - num_btns * (btn_w + 4.0f0))
+            if CImGui.Selectable(label, is_selected, 0, CImGui.ImVec2(sel_w, 0.0f0))
+                state.active_dataset_idx = i
+            end
+        else
+            if CImGui.Selectable(label, is_selected)
+                state.active_dataset_idx = i
+            end
+        end
+        if can_up
+            CImGui.SameLine()
+            if CImGui.ArrowButton("##up", CImGui.lib.ImGuiDir_Up)
+                pending_move = (i, i - 1)
+            end
+        end
+        if can_down
+            CImGui.SameLine()
+            if CImGui.ArrowButton("##down", CImGui.lib.ImGuiDir_Down)
+                pending_move = (i, i + 1)
+            end
         end
         CImGui.PopID()
+    end
+    if pending_move !== nothing
+        move_dataset!(state, pending_move[1], pending_move[2])
     end
 
     CImGui.Separator()
