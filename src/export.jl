@@ -59,6 +59,7 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "PAM-CRASH" => ["MAT103"],
     "Abaqus" => ["PLASTIC"],
     "Nastran / OptiStruct" => ["MATS1"],
+    "None" => ["CSV", "Tab Delimited", "Space Delimited", "Semicolon Delimited"],
 )
 
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
@@ -67,7 +68,19 @@ solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
 solver_file_filter(::Val{Symbol("PAM-CRASH")}) = "pc"
 solver_file_filter(::Val{Symbol("Abaqus")}) = "inp"
 solver_file_filter(::Val{Symbol("Nastran / OptiStruct")}) = "fem"
+solver_file_filter(::Val{:None}, ::Val{:CSV}) = "csv"
+solver_file_filter(::Val{:None}, ::Val{Symbol("Tab Delimited")}) = "tsv"
+solver_file_filter(::Val{:None}, ::Val{Symbol("Space Delimited")}) = "txt"
+solver_file_filter(::Val{:None}, ::Val{Symbol("Semicolon Delimited")}) = "csv"
+solver_file_filter(::Val{:None}) = "csv"
 solver_file_filter(solver::AbstractString) = solver_file_filter(Val(Symbol(solver)))
+solver_file_filter(solver::AbstractString, model::AbstractString) =
+    solver == "None" ? solver_file_filter(Val(:None), Val(Symbol(model))) : solver_file_filter(Val(Symbol(solver)))
+
+_text_delim(::Val{:CSV}) = ','
+_text_delim(::Val{Symbol("Tab Delimited")}) = '\t'
+_text_delim(::Val{Symbol("Space Delimited")}) = ' '
+_text_delim(::Val{Symbol("Semicolon Delimited")}) = ';'
 
 const LENGTH_UNITS = Dict("mm" => 1.0, "m" => 1e-3, "cm" => 0.1, "in" => 1.0 / 25.4)
 const TIME_UNITS   = Dict("s" => 1.0, "ms" => 1e3)
@@ -624,4 +637,95 @@ function export_material_card(::Val{Symbol("Nastran / OptiStruct")}, ::Val{:MATS
     end
 
     return outpath
+end
+
+function _write_delimited_table(path::AbstractString, headers::Vector{String},
+                                cols::Vector{Vector{Float64}}, delim::Char)
+    mat = hcat(cols...)
+    open(path, "w") do io
+        println(io, join(headers, delim))
+        writedlm(io, mat, delim)
+    end
+    return path
+end
+
+function export_material_card(::Val{:None}, model_val::Val,
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    (card.export_hardening || card.export_true_stress_fit) ||
+        error("Select at least one curve type to export.")
+
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.e_modulus > 0 && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+    delim = _text_delim(model_val)
+    ext = solver_file_filter(Val(:None), model_val)
+    written = String[]
+
+    if length(valid) == 1 || card.common_x_axis
+        base = if outpath === nothing
+            mkpath(folder)
+            safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+            joinpath(folder, safe_title)
+        else
+            dir = dirname(outpath)
+            !isempty(dir) && mkpath(dir)
+            splitext(outpath)[1]
+        end
+
+        if card.export_hardening
+            ep_max = minimum(d -> d.max_plastic_strain, valid)
+            eps_grid = collect(LinRange(0.0, ep_max, density))
+            headers = String["plastic_strain"]
+            cols = Vector{Float64}[eps_grid]
+            for (idx, ds) in enumerate(valid)
+                push!(headers, "$(ds.name)_sr$(ds.strain_rate)_$(idx)")
+                push!(cols, Float64.(ds.hardening_fitter.(eps_grid)) .* scales.stress)
+            end
+            p = "$(base)_hardening.$(ext)"
+            _write_delimited_table(p, headers, cols, delim)
+            push!(written, p)
+        end
+
+        if card.export_true_stress_fit
+            et_max = minimum(d -> d.max_plastic_strain + Float64(d.hardening_fitter(d.max_plastic_strain)) / d.e_modulus, valid)
+            et_grid = collect(LinRange(0.0, et_max, density))
+            headers = String["true_strain"]
+            cols = Vector{Float64}[et_grid]
+            for (idx, ds) in enumerate(valid)
+                et_d, sf_d = reconstructed_true_stress_curve(ds, max(density, 200))
+                itp = LinearInterpolation(sf_d, et_d)
+                push!(headers, "$(ds.name)_sr$(ds.strain_rate)_$(idx)")
+                push!(cols, Float64.(itp.(et_grid)) .* scales.stress)
+            end
+            p = "$(base)_true_stress.$(ext)"
+            _write_delimited_table(p, headers, cols, delim)
+            push!(written, p)
+        end
+    else
+        mkpath(folder)
+        for ds in valid
+            safe_name = replace(ds.name, r"[^\w\-]" => "_")
+            if card.export_hardening
+                eps = collect(LinRange(0.0, ds.max_plastic_strain, density))
+                sig = Float64.(ds.hardening_fitter.(eps)) .* scales.stress
+                p = joinpath(folder, "$(safe_name)_hardening.$(ext)")
+                _write_delimited_table(p, ["plastic_strain", "stress"], [eps, sig], delim)
+                push!(written, p)
+            end
+            if card.export_true_stress_fit
+                et, sf = reconstructed_true_stress_curve(ds, density)
+                p = joinpath(folder, "$(safe_name)_true_stress.$(ext)")
+                _write_delimited_table(p, ["true_strain", "true_stress"], [et, sf .* scales.stress], delim)
+                push!(written, p)
+            end
+        end
+    end
+
+    return first(written)
 end

@@ -450,48 +450,12 @@ function render_right_panel!(state::AppState)
     end
 
     if CImGui.CollapsingHeader("Export")
-        fchanged, new_folder = _input_text_string("Folder", state.export_folder)
-        fchanged && (state.export_folder = new_folder)
-        if CImGui.Button("Browse Folder...")
-            picked = NativeFileDialog.pick_folder(state.export_folder)
-            _force_c_locale!()
-            !isempty(picked) && (state.export_folder = picked)
-        end
-
         ed_ref = Ref{Cint}(state.export_density)
-        if CImGui.InputInt("Samples", ed_ref)
+        if CImGui.InputInt("Points", ed_ref)
             state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
         end
 
-        et_ref = Ref{Bool}(state.export_true_stress)
-        CImGui.Checkbox("Export True Stress", et_ref) && (state.export_true_stress = et_ref[])
-        eh_ref = Ref{Bool}(state.export_hardening)
-        CImGui.Checkbox("Export Hardening", eh_ref) && (state.export_hardening = eh_ref[])
-
-        if CImGui.Button("Export Active")
-            try
-                export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
-                                   export_true = state.export_true_stress,
-                                   export_hardening = state.export_hardening)
-                _EXPORT_STATUS[] = "Exported $(ds.name) to $(state.export_folder)"
-            catch e
-                _EXPORT_STATUS[] = "Export failed: $e"
-            end
-        end
-        CImGui.SameLine()
-        if CImGui.Button("Export All")
-            try
-                for d in state.datasets
-                    export_dataset_csv(d, state.export_folder, state.export_density, state.export_delim;
-                                       export_true = state.export_true_stress,
-                                       export_hardening = state.export_hardening)
-                end
-                _EXPORT_STATUS[] = "Exported $(length(state.datasets)) curve(s) to $(state.export_folder)"
-            catch e
-                _EXPORT_STATUS[] = "Export failed: $e"
-            end
-        end
-        if CImGui.Button("Export Material Card...")
+        if CImGui.Button("Export to")
             state.export_card_modal = ExportCardModalState(; title = state.material_name)
         end
         if !isempty(_EXPORT_STATUS[])
@@ -540,6 +504,25 @@ function _render_solver_model_options!(card::ExportCardModalState,
                                       ::Val{:MATS1},
                                       n_visible::Int)
     _render_common_card_fields!(card, n_visible; show_ids = true, show_vp = false, show_true_stress = false, show_log_sr = false)
+end
+
+function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Val{:None},
+                                      ::Val,
+                                      n_visible::Int)
+    cx_ref = Ref{Bool}(card.common_x_axis)
+    if CImGui.Checkbox("Export in 1 file (common X axis)", cx_ref)
+        card.common_x_axis = cx_ref[]
+    end
+    eh_ref = Ref{Bool}(card.export_hardening)
+    if CImGui.Checkbox("Export Fitted Hardening Curves", eh_ref)
+        card.export_hardening = eh_ref[]
+    end
+    et_ref = Ref{Bool}(card.export_true_stress_fit)
+    if CImGui.Checkbox("Export Fitted Stress-Strain Curves", et_ref)
+        card.export_true_stress_fit = et_ref[]
+    end
+    return nothing
 end
 
 function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
@@ -630,6 +613,7 @@ function render_export_card_modal!(state::AppState)
                    card.solver == "PAM-CRASH" ? "Single curve -> FUNCT / $(card.cid_offset)" :
                    card.solver == "Abaqus" ? "Single curve -> *PLASTIC" :
                    card.solver == "Nastran / OptiStruct" ? "MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
+                   card.solver == "None" ? "Single curve -> <name>_hardening / <name>_true_stress" :
                                                  "Single curve -> /FUNCT/$(card.cid_offset)"
             CImGui.TextDisabled(desc)
         elseif n_visible > 1
@@ -638,6 +622,8 @@ function render_export_card_modal!(state::AppState)
                    card.solver == "PAM-CRASH" ? "Multiple curves -> MATER / $(card.mid) / 103 (FUNCT / $(card.cid_offset)..$(card.cid_offset + n_visible - 1))" :
                    card.solver == "Abaqus" ? "Multiple curves -> *PLASTIC + *RATE DEPENDENT" :
                    card.solver == "Nastran / OptiStruct" ? "Lowest strain-rate curve -> MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
+                   card.solver == "None" ? (card.common_x_axis ? "Common X file(s): <name>_hardening / <name>_true_stress" :
+                                                                 "Separate files per curve in chosen folder") :
                                                  "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
         end
@@ -648,23 +634,35 @@ function render_export_card_modal!(state::AppState)
         CImGui.Separator()
         if CImGui.Button("Export")
             try
-                ext = solver_file_filter(card.solver)
-                safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
-                default_path = joinpath(state.export_folder, "$(safe_title)_$(lowercase(card.model)).$(ext)")
-                picked = NativeFileDialog.save_file(default_path; filterlist = ext)
-                _force_c_locale!()
-                if !isempty(picked)
-                    if isempty(splitext(picked)[2])
-                        picked = "$(picked).$(ext)"
+                ext = solver_file_filter(card.solver, card.model)
+                if card.solver == "None" && n_visible > 1 && !card.common_x_axis
+                    picked_dir = NativeFileDialog.pick_folder(state.export_folder)
+                    _force_c_locale!()
+                    if !isempty(picked_dir)
+                        outpath = export_material_card(state, card; folder = picked_dir)
+                        state.export_folder = picked_dir
+                        _EXPORT_STATUS[] = "Exported text curves to $(picked_dir)"
+                        state.export_card_modal = nothing
+                        CImGui.CloseCurrentPopup()
                     end
-                    outpath = export_material_card(state, card; outpath = picked)
-                    state.export_folder = dirname(outpath)
-                    _EXPORT_STATUS[] = "Saved card: $(basename(outpath))"
-                    state.export_card_modal = nothing
-                    CImGui.CloseCurrentPopup()
+                else
+                    safe_title = replace(isempty(strip(card.title)) ? state.material_name : card.title, r"[^\w\-]" => "_")
+                    default_path = joinpath(state.export_folder, "$(safe_title)_$(lowercase(replace(card.model, ' ' => '_'))).$(ext)")
+                    picked = NativeFileDialog.save_file(default_path; filterlist = ext)
+                    _force_c_locale!()
+                    if !isempty(picked)
+                        if isempty(splitext(picked)[2])
+                            picked = "$(picked).$(ext)"
+                        end
+                        outpath = export_material_card(state, card; outpath = picked)
+                        state.export_folder = dirname(outpath)
+                        _EXPORT_STATUS[] = "Saved: $(basename(outpath))"
+                        state.export_card_modal = nothing
+                        CImGui.CloseCurrentPopup()
+                    end
                 end
             catch e
-                _EXPORT_STATUS[] = "Card export failed: $e"
+                _EXPORT_STATUS[] = "Export failed: $e"
             end
         end
         CImGui.SameLine()

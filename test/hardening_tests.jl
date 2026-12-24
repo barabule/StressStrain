@@ -510,6 +510,41 @@ end
     @test occursin("MATS1,77,600,PLASTIC,,1,1,", txt_nas)
     @test occursin("TABLES1,600", txt_nas)
     @test occursin("+,ENDT", txt_nas)
+
+    # Solver "None" text exports (common X file vs separate files per curve)
+    @test SS.solver_file_filter("None", "Tab Delimited") == "tsv"
+    card_txt_common = SS.ExportCardModalState(;
+        solver = "None",
+        model = "Semicolon Delimited",
+        length_unit = "mm",
+        time_unit = "ms",
+        mass_unit = "kg",
+        common_x_axis = true,
+        export_hardening = true,
+        export_true_stress_fit = true,
+    )
+    base_out = joinpath(tmpdir, "my_curves.csv")
+    SS.export_material_card(st, card_txt_common; outpath = base_out, density = 6)
+    @test isfile(joinpath(tmpdir, "my_curves_hardening.csv"))
+    @test isfile(joinpath(tmpdir, "my_curves_true_stress.csv"))
+    @test occursin(";", read(joinpath(tmpdir, "my_curves_hardening.csv"), String))
+
+    # Separate files per curve (unrestricted X)
+    sep_dir = joinpath(tmpdir, "sep")
+    card_txt_sep = SS.ExportCardModalState(;
+        solver = "None",
+        model = "Tab Delimited",
+        common_x_axis = false,
+        export_hardening = true,
+        export_true_stress_fit = true,
+    )
+    SS.export_material_card(st, card_txt_sep; folder = sep_dir, density = 6)
+    @test isfile(joinpath(sep_dir, "QS_hardening.tsv"))
+    @test isfile(joinpath(sep_dir, "HR_hardening.tsv"))
+    @test isfile(joinpath(sep_dir, "QS_true_stress.tsv"))
+    @test isfile(joinpath(sep_dir, "HR_true_stress.tsv"))
+    # HR curve should reach its own max_plastic_strain (0.25), not restricted to QS (0.15)
+    @test occursin("0.25", read(joinpath(sep_dir, "HR_hardening.tsv"), String))
 end
 
 @testset "Non-Parametric Extrapolation Non-Crossing" begin

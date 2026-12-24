@@ -123,6 +123,9 @@ Base.@kwdef mutable struct ExportCardModalState
     viscoplastic::Bool = true
     log_strain_rate::Bool = false
     use_true_stress::Bool = false
+    common_x_axis::Bool = true
+    export_hardening::Bool = true
+    export_true_stress_fit::Bool = true
 end
 
 """
