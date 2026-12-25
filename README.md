@@ -77,6 +77,7 @@ In the **Export** section, set the number of **Points** and click **Export to** 
 | **LS-DYNA** | `MAT_089` (`*MAT_PLASTICITY_POLYMER`) | `.k` | Uses max $E$ of active curves and fitted true stress-strain curves |
 | **Radioss / OpenCourant** | `LAW36` (`/MAT/LAW36`) | `.rad` | Tabulated piecewise linear elastoplasticity with `/FUNCT` curves |
 | **ANSYS APDL** | `MISO` (`TB,MISO` + `TB,RATE`) | `.inp` | Isotropic multilinear hardening with `TB,RATE` scaling; optional true stress-strain mode |
+| **ANSYS Engineering Data** | `XML` (`MatML_Doc` / `EngineeringData`) | `.xml` | Single-curve export (dropdown when multiple active) with Density, Isotropic Elasticity, and Multilinear Isotropic Hardening in Ansys units (`mm`, `sec`, `MPa`, `kg/m^3`) |
 | **PAM-CRASH** | `MAT103` (`MATER / 103` + `FUNCT`) | `.pc` | Shell elastoplastic material card with tabulated rate curves |
 | **Abaqus** | `PLASTIC` (`*ELASTIC`, `*PLASTIC`, `*RATE DEPENDENT`) | `.inp` | Isotropic plasticity with `*RATE DEPENDENT, TYPE=YIELD RATIO` for multi-rate |
 | **Nastran / OptiStruct** | `MATS1` (`MAT1`, `MATS1`, `TABLES1`) | `.fem` | Isotropic elastoplasticity; exports the lowest strain-rate active curve |

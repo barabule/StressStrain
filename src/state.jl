@@ -113,6 +113,7 @@ Base.@kwdef mutable struct ExportCardModalState
     common_x_axis::Bool = true
     export_hardening::Bool = true
     export_true_stress_fit::Bool = true
+    selected_curve_id::Int = 0
 end
 
 """

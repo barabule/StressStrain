@@ -433,6 +433,45 @@ end
     @test occursin("TB,MISO,55,1,6", txt_apdl)
     @test occursin("TB,RATE,55,1,2", txt_apdl)
 
+    # ANSYS Engineering Data XML (single curve export, selectable when multiple active, mm/sec/MPa + kg/m^3)
+    @test SS.solver_file_filter("ANSYS Engineering Data") == "xml"
+    card_xml_default = SS.ExportCardModalState(;
+        solver = "ANSYS Engineering Data",
+        model = "XML",
+        title = "Steel & Alloy <1>",
+        density = 7.85,
+        poisson = 0.31,
+        selected_curve_id = d1.id,
+    )
+    out_xml_1 = SS.export_material_card(st, card_xml_default; folder = tmpdir, density = 5)
+    @test endswith(out_xml_1, ".xml")
+    txt_xml_1 = read(out_xml_1, String)
+    @test occursin("<EngineeringData", txt_xml_1)
+    @test occursin("<MatML_Doc>", txt_xml_1)
+    @test occursin("<Name>Steel &amp; Alloy &lt;1&gt;</Name>", txt_xml_1)
+    @test occursin("<Data>7850.0</Data>", txt_xml_1)
+    @test occursin("<Units name=\"kg m^-3\">", txt_xml_1)
+    @test occursin("<Units name=\"MPa\">", txt_xml_1)
+    @test occursin("<Units name=\"mm mm^-1\">", txt_xml_1)
+    @test occursin("<Data>$(round(d1.e_modulus; sigdigits = 8))</Data>", txt_xml_1)
+    @test occursin("<Data>0.31</Data>", txt_xml_1)
+    @test occursin("<Name>Multilinear Isotropic Hardening</Name>", txt_xml_1)
+    @test occursin("(QS, sr=$(d1.strain_rate)/s)", txt_xml_1)
+
+    # Select second curve when multiple curves are active
+    card_xml_2 = SS.ExportCardModalState(;
+        solver = "ANSYS Engineering Data",
+        model = "XML",
+        title = "Steel_HR",
+        density = 7.85,
+        selected_curve_id = d2.id,
+    )
+    out_xml_2 = SS.export_material_card(st, card_xml_2; folder = tmpdir, density = 5)
+    txt_xml_2 = read(out_xml_2, String)
+    @test occursin("<Data>$(round(d2.e_modulus; sigdigits = 8))</Data>", txt_xml_2)
+    @test occursin("(HR, sr=$(d2.strain_rate)/s)", txt_xml_2)
+    @test !occursin("(QS,", txt_xml_2)
+
     # PAM-CRASH MAT103
     @test SS.solver_file_filter("PAM-CRASH") == "pc"
     card_pc = SS.ExportCardModalState(;

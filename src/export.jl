@@ -56,6 +56,7 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
     "LS-DYNA" => ["MAT_024", "MAT_089"],
     "Radioss / OpenCourant" => ["LAW36"],
     "ANSYS APDL" => ["MISO"],
+    "ANSYS Engineering Data" => ["XML"],
     "PAM-CRASH" => ["MAT103"],
     "Abaqus" => ["PLASTIC"],
     "Nastran / OptiStruct" => ["MATS1"],
@@ -65,6 +66,7 @@ const SOLVER_MODELS = Dict{String, Vector{String}}(
 solver_file_filter(::Val{Symbol("LS-DYNA")}) = "k"
 solver_file_filter(::Val{Symbol("Radioss / OpenCourant")}) = "rad"
 solver_file_filter(::Val{Symbol("ANSYS APDL")}) = "inp"
+solver_file_filter(::Val{Symbol("ANSYS Engineering Data")}) = "xml"
 solver_file_filter(::Val{Symbol("PAM-CRASH")}) = "pc"
 solver_file_filter(::Val{Symbol("Abaqus")}) = "inp"
 solver_file_filter(::Val{Symbol("Nastran / OptiStruct")}) = "fem"
@@ -461,6 +463,173 @@ function export_material_card(::Val{Symbol("ANSYS APDL")}, ::Val{:MISO},
                 println(io, "TBPT,,$(round(sr_val; sigdigits = 8)),$(round(rate_scale; sigdigits = 8))")
             end
         end
+    end
+
+    return outpath
+end
+
+function _xml_escape(s::AbstractString)
+    s = replace(s, "&" => "&amp;")
+    s = replace(s, "<" => "&lt;")
+    s = replace(s, ">" => "&gt;")
+    s = replace(s, "\"" => "&quot;")
+    s = replace(s, "'" => "&apos;")
+    return s
+end
+
+function _resolve_single_curve(state::AppState, valid::Vector{CurveDataset}, card::ExportCardModalState)
+    if card.selected_curve_id > 0
+        idx = findfirst(d -> d.id == card.selected_curve_id, valid)
+        idx !== nothing && return valid[idx]
+    end
+    active_ds = active_dataset(state)
+    if active_ds !== nothing && active_ds in valid
+        return active_ds
+    end
+    return first(valid)
+end
+
+function export_material_card(::Val{Symbol("ANSYS Engineering Data")}, ::Val{:XML},
+                              state::AppState, card::ExportCardModalState;
+                              outpath::Union{Nothing, AbstractString} = nothing,
+                              folder::AbstractString = state.export_folder,
+                              density::Int = state.export_density)
+    valid = filter(d -> d.visible && d.hardening_fitter !== nothing && d.e_modulus > 0 && d.max_plastic_strain > 0,
+                   state.datasets)
+    isempty(valid) && error("No fitted visible datasets available to export.")
+    sort!(valid; by = d -> d.strain_rate)
+
+    ds = _resolve_single_curve(state, valid, card)
+
+    # Ansys Engineering Data units: mm, sec, MPa, density in kg/m^3
+    # Internal app units are mm, s, tonne, MPa, N; card.density is in g/cm^3 (1 g/cm^3 = 1000 kg/m^3)
+    ro_kg_m3 = round(card.density * 1000.0; sigdigits = 8)
+    e_mod_mpa = round(ds.e_modulus; sigdigits = 8)
+    poisson = round(card.poisson; sigdigits = 6)
+
+    eps = collect(LinRange(0.0, ds.max_plastic_strain, density))
+    sig_mpa = Float64.(ds.hardening_fitter.(eps))
+    eps_str = join((string(round(e; sigdigits = 8)) for e in eps), ",")
+    sig_str = join((string(round(s; sigdigits = 8)) for s in sig_mpa), ",")
+
+    mat_name = isempty(strip(card.title)) ? state.material_name : card.title
+    safe_name = _xml_escape(mat_name)
+    safe_desc = _xml_escape("Exported from StressStrain ($(ds.name), sr=$(ds.strain_rate)/s)")
+
+    if outpath === nothing
+        mkpath(folder)
+        safe_title = replace(mat_name, r"[^\w\-]" => "_")
+        outpath = joinpath(folder, "$(safe_title)_ansys.xml")
+    else
+        dir = dirname(outpath)
+        !isempty(dir) && mkpath(dir)
+    end
+
+    open(outpath, "w") do io
+        println(io, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        println(io, "<EngineeringData version=\"24.2.0.219\" versiondate=\"01/01/2025\">")
+        println(io, "  <Materials>")
+        println(io, "    <MatML_Doc>")
+        println(io, "      <Material>")
+        println(io, "        <BulkDetails>")
+        println(io, "          <Name>$(safe_name)</Name>")
+        println(io, "          <Description>$(safe_desc)</Description>")
+        println(io, "          <PropertyData property=\"pr0\">")
+        println(io, "            <Data format=\"string\">-</Data>")
+        println(io, "            <ParameterValue parameter=\"pa0\" format=\"float\">")
+        println(io, "              <Data>$(ro_kg_m3)</Data>")
+        println(io, "              <Qualifier name=\"Variable Type\">Dependent</Qualifier>")
+        println(io, "              <Qualifier name=\"Localized Name\">Density</Qualifier>")
+        println(io, "            </ParameterValue>")
+        println(io, "          </PropertyData>")
+        println(io, "          <PropertyData property=\"pr1\">")
+        println(io, "            <Data format=\"string\">-</Data>")
+        println(io, "            <Qualifier name=\"Derive from\">Young&apos;s Modulus and Poisson&apos;s Ratio</Qualifier>")
+        println(io, "            <ParameterValue parameter=\"pa1\" format=\"float\">")
+        println(io, "              <Data>$(e_mod_mpa)</Data>")
+        println(io, "              <Qualifier name=\"Variable Type\">Dependent</Qualifier>")
+        println(io, "              <Qualifier name=\"Localized Name\">Young&apos;s Modulus</Qualifier>")
+        println(io, "            </ParameterValue>")
+        println(io, "            <ParameterValue parameter=\"pa2\" format=\"float\">")
+        println(io, "              <Data>$(poisson)</Data>")
+        println(io, "              <Qualifier name=\"Variable Type\">Dependent</Qualifier>")
+        println(io, "              <Qualifier name=\"Localized Name\">Poisson&apos;s Ratio</Qualifier>")
+        println(io, "            </ParameterValue>")
+        println(io, "          </PropertyData>")
+        println(io, "          <PropertyData property=\"pr2\">")
+        println(io, "            <Data format=\"string\">-</Data>")
+        println(io, "            <ParameterValue parameter=\"pa3\" format=\"float\">")
+        println(io, "              <Data>$(sig_str)</Data>")
+        println(io, "              <Qualifier name=\"Variable Type\">Dependent</Qualifier>")
+        println(io, "              <Qualifier name=\"Localized Name\">Stress</Qualifier>")
+        println(io, "            </ParameterValue>")
+        println(io, "            <ParameterValue parameter=\"pa4\" format=\"float\">")
+        println(io, "              <Data>$(eps_str)</Data>")
+        println(io, "              <Qualifier name=\"Variable Type\">Independent</Qualifier>")
+        println(io, "              <Qualifier name=\"Localized Name\">Plastic Strain</Qualifier>")
+        println(io, "            </ParameterValue>")
+        println(io, "          </PropertyData>")
+        println(io, "        </BulkDetails>")
+        println(io, "      </Material>")
+        println(io, "      <Metadata>")
+        println(io, "        <PropertyDetails id=\"pr0\">")
+        println(io, "          <Unitless />")
+        println(io, "          <Name>Density</Name>")
+        println(io, "        </PropertyDetails>")
+        println(io, "        <PropertyDetails id=\"pr1\">")
+        println(io, "          <Unitless />")
+        println(io, "          <Name>Isotropic Elasticity</Name>")
+        println(io, "        </PropertyDetails>")
+        println(io, "        <PropertyDetails id=\"pr2\">")
+        println(io, "          <Unitless />")
+        println(io, "          <Name>Multilinear Isotropic Hardening</Name>")
+        println(io, "        </PropertyDetails>")
+        println(io, "        <ParameterDetails id=\"pa0\">")
+        println(io, "          <Units name=\"kg m^-3\">")
+        println(io, "            <Unit>")
+        println(io, "              <Name>kg</Name>")
+        println(io, "            </Unit>")
+        println(io, "            <Unit power=\"-3\">")
+        println(io, "              <Name>m</Name>")
+        println(io, "            </Unit>")
+        println(io, "          </Units>")
+        println(io, "          <Name>Density</Name>")
+        println(io, "        </ParameterDetails>")
+        println(io, "        <ParameterDetails id=\"pa1\">")
+        println(io, "          <Units name=\"MPa\">")
+        println(io, "            <Unit>")
+        println(io, "              <Name>MPa</Name>")
+        println(io, "            </Unit>")
+        println(io, "          </Units>")
+        println(io, "          <Name>Young&apos;s Modulus</Name>")
+        println(io, "        </ParameterDetails>")
+        println(io, "        <ParameterDetails id=\"pa2\">")
+        println(io, "          <Unitless />")
+        println(io, "          <Name>Poisson&apos;s Ratio</Name>")
+        println(io, "        </ParameterDetails>")
+        println(io, "        <ParameterDetails id=\"pa3\">")
+        println(io, "          <Units name=\"MPa\">")
+        println(io, "            <Unit>")
+        println(io, "              <Name>MPa</Name>")
+        println(io, "            </Unit>")
+        println(io, "          </Units>")
+        println(io, "          <Name>Stress</Name>")
+        println(io, "        </ParameterDetails>")
+        println(io, "        <ParameterDetails id=\"pa4\">")
+        println(io, "          <Units name=\"mm mm^-1\">")
+        println(io, "            <Unit>")
+        println(io, "              <Name>mm</Name>")
+        println(io, "            </Unit>")
+        println(io, "            <Unit power=\"-1\">")
+        println(io, "              <Name>mm</Name>")
+        println(io, "            </Unit>")
+        println(io, "          </Units>")
+        println(io, "          <Name>Plastic Strain</Name>")
+        println(io, "        </ParameterDetails>")
+        println(io, "      </Metadata>")
+        println(io, "    </MatML_Doc>")
+        println(io, "  </Materials>")
+        println(io, "</EngineeringData>")
     end
 
     return outpath

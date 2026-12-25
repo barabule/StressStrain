@@ -472,6 +472,15 @@ function _render_solver_model_options!(card::ExportCardModalState,
 end
 
 function _render_solver_model_options!(card::ExportCardModalState,
+                                      ::Val{Symbol("ANSYS Engineering Data")},
+                                      ::Val{:XML},
+                                      n_visible::Int)
+    _render_common_card_fields!(card, n_visible; show_ids = false, show_vp = false,
+                                show_true_stress = false, show_log_sr = false,
+                                show_mid = false, ansys_units = true)
+end
+
+function _render_solver_model_options!(card::ExportCardModalState,
                                       ::Val{Symbol("Abaqus")},
                                       ::Val{:PLASTIC},
                                       n_visible::Int)
@@ -506,16 +515,21 @@ end
 
 function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
                                      show_ids::Bool, show_vp::Bool, show_true_stress::Bool,
-                                     show_log_sr::Bool = true)
+                                     show_log_sr::Bool = true, show_mid::Bool = true,
+                                     ansys_units::Bool = false)
     t_changed, new_title = _input_text_string("Material Title", card.title)
     t_changed && (card.title = new_title)
 
-    scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
     ro_ref = Ref{Cdouble}(card.density)
     if CImGui.InputDouble("Density [g/cm^3]", ro_ref, 0.0, 0.0, "%.4g")
         card.density = max(0.0, ro_ref[])
     end
-    CImGui.TextDisabled("Export density: $(round(card.density * 1e-9 * scales.density; sigdigits = 4)) $(card.mass_unit)/$(card.length_unit)^3")
+    if ansys_units
+        CImGui.TextDisabled("Export density: $(round(card.density * 1000.0; sigdigits = 6)) kg/m^3")
+    else
+        scales = unit_scales(card.length_unit, card.time_unit, card.mass_unit)
+        CImGui.TextDisabled("Export density: $(round(card.density * 1e-9 * scales.density; sigdigits = 4)) $(card.mass_unit)/$(card.length_unit)^3")
+    end
 
     pr_ref = Ref{Cdouble}(card.poisson)
     if CImGui.InputDouble("Poisson Ratio", pr_ref, 0.0, 0.0, "%.4g")
@@ -523,7 +537,7 @@ function _render_common_card_fields!(card::ExportCardModalState, n_visible::Int;
     end
 
     mid_ref = Ref{Cint}(card.mid)
-    if CImGui.InputInt("MID", mid_ref)
+    if show_mid && CImGui.InputInt("MID", mid_ref)
         card.mid = max(1, Int(mid_ref[]))
     end
 
@@ -576,10 +590,14 @@ function render_export_card_modal!(state::AppState)
         card.model = _combo_string("Material Model", card.model, models)
 
         CImGui.Separator()
-        CImGui.Text("Export Units (scaled from mm, s, tonne, MPa, N)")
-        card.length_unit = _combo_string("Length Unit", card.length_unit, ["mm", "m", "cm", "in"])
-        card.time_unit   = _combo_string("Time Unit", card.time_unit, ["s", "ms"])
-        card.mass_unit   = _combo_string("Mass Unit", card.mass_unit, ["tonne", "kg", "g"])
+        if card.solver == "ANSYS Engineering Data"
+            CImGui.Text("Export Units: mm, sec, MPa, density in kg/m^3")
+        else
+            CImGui.Text("Export Units (scaled from mm, s, tonne, MPa, N)")
+            card.length_unit = _combo_string("Length Unit", card.length_unit, ["mm", "m", "cm", "in"])
+            card.time_unit   = _combo_string("Time Unit", card.time_unit, ["s", "ms"])
+            card.mass_unit   = _combo_string("Mass Unit", card.mass_unit, ["tonne", "kg", "g"])
+        end
 
         CImGui.Separator()
         valid_curves = filter(d -> d.visible && d.hardening_fitter !== nothing && d.max_plastic_strain > 0,
@@ -589,6 +607,7 @@ function render_export_card_modal!(state::AppState)
         if n_visible == 1
             desc = card.solver == "LS-DYNA" ? "Single curve -> *DEFINE_CURVE (LCID = $(card.cid_offset))" :
                    card.solver == "ANSYS APDL" ? "Single curve -> TB,MISO (MAT = $(card.mid))" :
+                   card.solver == "ANSYS Engineering Data" ? "Single curve -> Engineering Data XML (Isotropic Elasticity + MISO)" :
                    card.solver == "PAM-CRASH" ? "Single curve -> FUNCT / $(card.cid_offset)" :
                    card.solver == "Abaqus" ? "Single curve -> *PLASTIC" :
                    card.solver == "Nastran / OptiStruct" ? "MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
@@ -598,6 +617,7 @@ function render_export_card_modal!(state::AppState)
         elseif n_visible > 1
             desc = card.solver == "LS-DYNA" ? "Multiple curves -> *DEFINE_TABLE_2D (TBID = $(card.cid_offset), LCIDs = $(card.cid_offset + 1)..$(card.cid_offset + n_visible))" :
                    card.solver == "ANSYS APDL" ? "Multiple curves -> TB,MISO + TB,RATE (MAT = $(card.mid))" :
+                   card.solver == "ANSYS Engineering Data" ? "Selected curve -> Engineering Data XML (Isotropic Elasticity + MISO)" :
                    card.solver == "PAM-CRASH" ? "Multiple curves -> MATER / $(card.mid) / 103 (FUNCT / $(card.cid_offset)..$(card.cid_offset + n_visible - 1))" :
                    card.solver == "Abaqus" ? "Multiple curves -> *PLASTIC + *RATE DEPENDENT" :
                    card.solver == "Nastran / OptiStruct" ? "Lowest strain-rate curve -> MAT1 + MATS1 + TABLES1 (TID = $(card.cid_offset))" :
@@ -605,6 +625,22 @@ function render_export_card_modal!(state::AppState)
                                                                  "Separate files per curve in chosen folder") :
                                                  "Multiple curves -> /MAT/LAW36 (/FUNCT/$(card.cid_offset)../FUNCT/$(card.cid_offset + n_visible - 1))"
             CImGui.TextDisabled(desc)
+        end
+
+        if card.solver == "ANSYS Engineering Data" && n_visible > 1
+            selected_ds = _resolve_single_curve(state, valid_curves, card)
+            card.selected_curve_id = selected_ds.id
+            curve_label(d) = "$(d.name) ($(round(d.strain_rate; sigdigits = 3))/s)"
+            if CImGui.BeginCombo("Curve to Export", curve_label(selected_ds))
+                for d in valid_curves
+                    CImGui.PushID(d.id)
+                    if CImGui.Selectable(curve_label(d), d.id == card.selected_curve_id)
+                        card.selected_curve_id = d.id
+                    end
+                    CImGui.PopID()
+                end
+                CImGui.EndCombo()
+            end
         end
 
         CImGui.Separator()
