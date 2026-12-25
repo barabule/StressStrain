@@ -60,7 +60,7 @@ launch_gui(data)
 - **Elastic & Cutoff Bounds**: Drag the dashed vertical lines on the plot for **Elastic range end** and **Cutoff strain** (enable **Toe-in Line** in Visibility if toe-in compensation is needed).
 - **Resampling**: Decimate or smooth the base curve in **True Stress & Resampling**.
 - **Modulus & Offset**: Adjust **Elastic Range** and **Plastic Offset**, or enter **E [MPa]** and toggle **Fix Modulus**. Enable **Sync** to link the $E$ modulus across all visible curves.
-- **Hardening Fit**: Choose a parametric law (`Swift`, `Voce`, `HockettSherby`, `StoughtonYoon`, `SwiftVoce`, `Bilinear`) or non-parametric spline (`Linear`, `PCHIP`, `I-Spline`, `BSplineApprox`), set **Extrapolate To**, and optionally enable **Joint Multi-Rate Fit**, **Enforce Monotonicity**, and **Enforce Non-Crossing**.
+- **Hardening Fit**: Choose a parametric law (`Swift`, `Voce`, `HockettSherby`, `StoughtonYoon`, `SwiftVoce`, `Bilinear`) or non-parametric spline (`Linear`, `PCHIP`, `I-Spline`, `BSplineApprox`), set **Extrapolate To**, and optionally enable **Joint Multi-Rate Fit**, **Enforce Monotonicity**, and **Enforce Non-Crossing**. See [Data Preparation Pipeline & Hardening Models](docs/pipeline_and_models.md) for a detailed breakdown of each stage and model.
 
 ### 3. Exporting
 
