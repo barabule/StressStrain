@@ -597,4 +597,56 @@ end
     ok_after, _, _ = SS.check_rate_ordering(results, rates, collect(LinRange(0.0, emax, 100)))
     @test ok_after
 end
+
+@testset "Analytical Parameter Editing & Physical Limits" begin
+    @test length(SS.hardening_param_specs(SS.Bilinear)) == 2
+    @test length(SS.hardening_param_specs(SS.Swift)) == 3
+    @test length(SS.hardening_param_specs(SS.Voce)) == 3
+    @test length(SS.hardening_param_specs(SS.HockettSherby)) == 4
+    @test length(SS.hardening_param_specs(SS.StoughtonYoon)) == 5
+    @test length(SS.hardening_param_specs(SS.SwiftVoce)) == 8
+    @test isempty(SS.hardening_param_specs(LinearInterpolation))
+    @test isempty(SS.hardening_param_specs(SS.ISpline))
+
+    for law in SS.PARAMETRIC_HARDENING_LAWS
+        for spec in SS.hardening_param_specs(law)
+            @test spec.lb >= 0.0
+            @test spec.ub >= spec.lb
+        end
+    end
+
+    ep = collect(LinRange(0.0, 0.2, 40))
+    sig = @. 500.0 * (0.01 + ep)^0.2
+    ds = SS.CurveDataset(; id = 1, name = "SwiftTest", is_true_stress = true,
+                         raw_strain = ep .+ sig ./ 200_000.0, raw_stress = sig,
+                         hardening_interpolant = SS.Swift)
+    st = SS.AppState(; datasets = [ds])
+    SS.update_dirty!(st)
+
+    @test ds.hardening_fitter isa SS.FittedHardeningCurve
+    @test length(ds.hardening_fitter.pmin) == 3
+
+    # Manual parameter edit updates curve and status without triggering re-fit
+    @test SS.set_hardening_param!(ds, 1, 600.0)
+    @test ds.hardening_fitter.pmin[1] == 600.0
+    @test !ds.dirty_fit
+    @test occursin("600", ds.fit_status_text)
+    val_at_01 = ds.hardening_fitter(0.1)
+    SS.update_dirty!(st)
+    @test ds.hardening_fitter.pmin[1] == 600.0
+    @test ds.hardening_fitter(0.1) ≈ val_at_01
+
+    # Negative value is clamped to physical lower bound (>= 0)
+    @test SS.set_hardening_param!(ds, 3, -0.5)
+    @test ds.hardening_fitter.pmin[3] == 0.0
+    @test !SS.set_hardening_param!(ds, 3, NaN)
+    @test ds.hardening_fitter.pmin[3] == 0.0
+
+    # Switching to non-parametric law makes set_hardening_param! a no-op
+    ds.hardening_interpolant = LinearInterpolation
+    ds.dirty_fit = true
+    SS.update_dirty!(st)
+    @test !SS.set_hardening_param!(ds, 1, 100.0)
+end
+
         

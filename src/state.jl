@@ -275,6 +275,27 @@ function recompute_dataset!(ds::CurveDataset;
 end
 
 """
+    set_hardening_param!(ds::CurveDataset, idx::Int, val::Real) -> Bool
+
+Update parameter `idx` of `ds.hardening_fitter` (when it is a `FittedHardeningCurve`),
+clamping `val` to the physical limits defined by `hardening_param_specs`, and refresh
+`ds.fit_status_text` without triggering a re-fit.
+"""
+function set_hardening_param!(ds::CurveDataset, idx::Int, val::Real)
+    fit = ds.hardening_fitter
+    fit isa FittedHardeningCurve || return false
+    specs = hardening_param_specs(fit.func)
+    (1 <= idx <= length(fit.pmin) && idx <= length(specs)) || return false
+    fval = Float64(val)
+    isfinite(fval) || return false
+    spec = specs[idx]
+    fit.pmin[idx] = clamp(fval, spec.lb, spec.ub)
+    ds.fit_status_text = "E = $(ds.e_modulus) MPa, " *
+                         interpolant_label(fit, ds.hardening_interpolant)
+    return true
+end
+
+"""
     validate_state!(state::AppState)
 
 Evaluate monotonicity, inflection count, and multi-strain-rate non-crossing

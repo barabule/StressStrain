@@ -254,6 +254,56 @@ const PARAMETRIC_HARDENING_LAWS = (
     SwiftVoce,
 )
 
+const _PARAM_SPECS = Dict{Any, Vector{NamedTuple{(:label, :lb, :ub), Tuple{String, Float64, Float64}}}}(
+    Bilinear => [
+        (label = "sy [MPa]", lb = 0.0, ub = Inf),
+        (label = "Etan [MPa]", lb = 0.0, ub = Inf),
+    ],
+    Swift => [
+        (label = "K [MPa]", lb = 0.0, ub = Inf),
+        (label = "eps0 [-]", lb = 0.0, ub = Inf),
+        (label = "n [-]", lb = 0.0, ub = Inf),
+    ],
+    Voce => [
+        (label = "sigma0 [MPa]", lb = 0.0, ub = Inf),
+        (label = "Rsat [MPa]", lb = 0.0, ub = Inf),
+        (label = "zeta [-]", lb = 0.0, ub = Inf),
+    ],
+    HockettSherby => [
+        (label = "A [MPa]", lb = 0.0, ub = Inf),
+        (label = "B [MPa]", lb = 0.0, ub = Inf),
+        (label = "C [-]", lb = 0.0, ub = Inf),
+        (label = "H [-]", lb = 0.0, ub = Inf),
+    ],
+    StoughtonYoon => [
+        (label = "A [MPa]", lb = 0.0, ub = Inf),
+        (label = "B [MPa]", lb = 0.0, ub = Inf),
+        (label = "C [-]", lb = 0.0, ub = Inf),
+        (label = "m [-]", lb = 0.0, ub = Inf),
+        (label = "D [MPa]", lb = 0.0, ub = Inf),
+    ],
+    SwiftVoce => [
+        (label = "w1 [-]", lb = 0.0, ub = Inf),
+        (label = "w2 [-]", lb = 0.0, ub = Inf),
+        (label = "K [MPa]", lb = 0.0, ub = Inf),
+        (label = "eps0 [-]", lb = 0.0, ub = Inf),
+        (label = "n [-]", lb = 0.0, ub = Inf),
+        (label = "sigma0 [MPa]", lb = 0.0, ub = Inf),
+        (label = "Rsat [MPa]", lb = 0.0, ub = Inf),
+        (label = "zeta [-]", lb = 0.0, ub = Inf),
+    ],
+)
+
+"""
+    hardening_param_specs(func) -> Vector{NamedTuple{(:label, :lb, :ub), Tuple{String, Float64, Float64}}}
+
+Return parameter labels and physical bounds `(label, lb, ub)` for a parametric
+hardening law `func` (or an empty vector for non-parametric laws).
+"""
+function hardening_param_specs(func)
+    return get(_PARAM_SPECS, func, NamedTuple{(:label, :lb, :ub), Tuple{String, Float64, Float64}}[])
+end
+
 const SPLINE_HARDENING_LAWS = (
     LinearInterpolation,
     PCHIPInterpolation,

@@ -29,7 +29,8 @@ export make_initial_state, render_plot!, render_frame!
 export open_import_modal!, commit_import!, clean_import_data!
 export check_monotonicity, count_inflections, check_rate_ordering
 export fit_constrained_hardening, fit_multirate_curves
-export ISpline, FittedISplineHardening, FittedSplineHardening
+export hardening_param_specs, set_hardening_param!
+export ISpline, FittedISplineHardening, FittedSplineHardening, FittedHardeningCurve
 export export_dataset_csv, export_multirate_card, export_material_card, unit_scales
 
 """

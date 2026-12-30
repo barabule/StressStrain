@@ -279,6 +279,40 @@ function _option_label(options, target, default_label::String)
     return idx === nothing ? default_label : options[idx][1]
 end
 
+function _with_textbox_width(f::Function)
+    CImGui.PushItemWidth(CImGui.CalcItemWidth() * 0.60f0)
+    try
+        f()
+    finally
+        CImGui.PopItemWidth()
+    end
+end
+
+function _render_analytical_params!(state::AppState, ds::CurveDataset)
+    fit = ds.hardening_fitter
+    (fit isa FittedHardeningCurve && fit.func == ds.hardening_interpolant) || return nothing
+    specs = hardening_param_specs(fit.func)
+    isempty(specs) && return nothing
+
+    CImGui.PushID(ds.id)
+    _with_textbox_width() do
+        for (idx, spec) in enumerate(specs)
+            idx <= length(fit.pmin) || break
+            p_ref = Ref{Cdouble}(fit.pmin[idx])
+            CImGui.PushID(idx)
+            entered = CImGui.InputDouble(spec.label, p_ref, 0.0, 0.0, "%.6g",
+                                         CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
+            committed = entered || CImGui.IsItemDeactivatedAfterEdit()
+            CImGui.PopID()
+            if committed && set_hardening_param!(ds, idx, p_ref[])
+                validate_state!(state)
+            end
+        end
+    end
+    CImGui.PopID()
+    return nothing
+end
+
 function render_right_panel!(state::AppState)
     ds = active_dataset(state)
     ds === nothing && return nothing
@@ -308,8 +342,10 @@ function render_right_panel!(state::AppState)
         end
 
         den_ref = Ref{Cint}(ds.resample_density)
-        if CImGui.InputInt("Resample N", den_ref)
-            ds.resample_density = clamp(Int(den_ref[]), 2, 10_000)
+        _with_textbox_width() do
+            if CImGui.InputInt("Resample N", den_ref)
+                ds.resample_density = clamp(Int(den_ref[]), 2, 10_000)
+            end
         end
 
         if CImGui.Button("Resample")
@@ -344,12 +380,14 @@ function render_right_panel!(state::AppState)
         end
 
         e_ref = Ref{Cdouble}(ds.e_modulus)
-        if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g",
-                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
-            if e_ref[] > 0
-                ds.e_modulus = e_ref[]
-                ds.is_fixed_modulus = true
-                ds.dirty_hardening_portion = true
+        _with_textbox_width() do
+            if CImGui.InputDouble("E [MPa]", e_ref, 0.0, 0.0, "%.4g",
+                                  CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
+                if e_ref[] > 0
+                    ds.e_modulus = e_ref[]
+                    ds.is_fixed_modulus = true
+                    ds.dirty_hardening_portion = true
+                end
             end
         end
 
@@ -385,16 +423,21 @@ function render_right_panel!(state::AppState)
                 ds.spline_num_pts = Int(sp_ref[])
                 ds.dirty_fit = true
             end
-        end
-
-        mps_ref = Ref{Cdouble}(ds.max_plastic_strain)
-        if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g",
-                              CImGui.ImGuiInputTextFlags_EnterReturnsTrue)
-            min_ep = isempty(ds.hard_strain) ? 0.0 : last(ds.hard_strain)
-            ds.max_plastic_strain = max(min_ep, mps_ref[])
+        elseif ds.hardening_interpolant in PARAMETRIC_HARDENING_LAWS
+            _render_analytical_params!(state, ds)
         end
 
         CImGui.Separator()
+        mps_ref = Ref{Cdouble}(ds.max_plastic_strain)
+        _with_textbox_width() do
+            if CImGui.InputDouble("Extrapolate To", mps_ref, 0.0, 0.0, "%.4g",
+                                  CImGui.ImGuiInputTextFlags_EnterReturnsTrue) ||
+               CImGui.IsItemDeactivatedAfterEdit()
+                min_ep = isempty(ds.hard_strain) ? 0.0 : last(ds.hard_strain)
+                ds.max_plastic_strain = max(min_ep, mps_ref[])
+            end
+        end
+
         jf_ref = Ref{Bool}(state.joint_fit_mode)
         if CImGui.Checkbox("Joint Multi-Rate Fit", jf_ref)
             state.joint_fit_mode = jf_ref[]
@@ -419,8 +462,9 @@ function render_right_panel!(state::AppState)
             end
         end
 
+        CImGui.Text("Smoothness Penalty")
         ip_ref = Ref{Cfloat}(Cfloat(state.inflection_penalty))
-        if CImGui.SliderFloat("Smoothness Penalty", ip_ref, 0.0f0, 10.0f0, "%.2f")
+        if CImGui.SliderFloat("##SmoothnessPenalty", ip_ref, 0.0f0, 10.0f0, "%.2f")
             state.inflection_penalty = Float64(ip_ref[])
             for d in state.datasets
                 d.dirty_fit = true
@@ -430,8 +474,10 @@ function render_right_panel!(state::AppState)
 
     if CImGui.CollapsingHeader("Export")
         ed_ref = Ref{Cint}(state.export_density)
-        if CImGui.InputInt("Points", ed_ref)
-            state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
+        _with_textbox_width() do
+            if CImGui.InputInt("Points", ed_ref)
+                state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
+            end
         end
 
         if CImGui.Button("Export to")
