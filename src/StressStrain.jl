@@ -15,6 +15,7 @@ include("state.jl")
 include("export.jl")
 include("ui/import_modal.jl")
 include("ui/controls.jl")
+include("ui/curve_styles.jl")
 include("ui/app.jl")
 
 export launch_gui

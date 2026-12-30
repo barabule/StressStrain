@@ -26,39 +26,90 @@ function make_initial_state(data = nothing)
     return state
 end
 
-function _plot_dashed_line!(label::String, x0::Real, y0::Real, x1::Real, y1::Real;
-                            LineColor::CImGui.ImVec4,
-                            LineWeight::Float32 = 1.0f0,
-                            dash_px::Float32 = 8.0f0,
-                            gap_px::Float32 = 5.0f0,
-                            extra_flags::Cint = Cint(0))
-    p0 = ImPlot.PlotToPixels(Float64(x0), Float64(y0))
-    p1 = ImPlot.PlotToPixels(Float64(x1), Float64(y1))
-    px_len = hypot(p1.x - p0.x, p1.y - p0.y)
-    step_px = dash_px + gap_px
-    n_dashes = px_len > 1.0 ? clamp(floor(Int, px_len / step_px), 1, 200) : 1
+function _plot_dashed_polyline!(label::String, xs, ys;
+                                LineColor::CImGui.ImVec4,
+                                LineWeight::Float32 = 1.0f0,
+                                dash_px::Float32 = 8.0f0,
+                                gap_px::Float32 = 5.0f0,
+                                extra_flags::Cint = Cint(0))
+    n = min(length(xs), length(ys))
+    n < 2 && return nothing
+    step_px = Float64(dash_px + gap_px)
+    dash = Float64(dash_px)
+    (step_px <= 0.0 || dash <= 0.0) && return nothing
 
-    xs = Vector{Float64}(undef, 2 * n_dashes)
-    ys = Vector{Float64}(undef, 2 * n_dashes)
-    dx = Float64(x1 - x0)
-    dy = Float64(y1 - y0)
-    for k in 0:(n_dashes - 1)
-        t0 = px_len > 1.0 ? (k * step_px / px_len) : 0.0
-        t1 = px_len > 1.0 ? min(1.0, (k * step_px + dash_px) / px_len) : 1.0
-        idx = 2 * k + 1
-        xs[idx] = Float64(x0) + t0 * dx
-        ys[idx] = Float64(y0) + t0 * dy
-        xs[idx + 1] = Float64(x0) + t1 * dx
-        ys[idx + 1] = Float64(y0) + t1 * dy
+    out_x = Float64[]
+    out_y = Float64[]
+    phase = 0.0
+
+    for i in 1:(n - 1)
+        x0, y0 = Float64(xs[i]), Float64(ys[i])
+        x1, y1 = Float64(xs[i + 1]), Float64(ys[i + 1])
+        p0 = ImPlot.PlotToPixels(x0, y0)
+        p1 = ImPlot.PlotToPixels(x1, y1)
+        seg_px = hypot(p1.x - p0.x, p1.y - p0.y)
+        seg_px <= 1e-6 && continue
+
+        dx = x1 - x0
+        dy = y1 - y0
+        pos = 0.0
+        while pos < seg_px
+            if phase < dash
+                rem_dash = dash - phase
+                adv = min(rem_dash, seg_px - pos)
+                t0 = pos / seg_px
+                t1 = (pos + adv) / seg_px
+                push!(out_x, x0 + t0 * dx, x0 + t1 * dx)
+                push!(out_y, y0 + t0 * dy, y0 + t1 * dy)
+                pos += adv
+                phase = mod(phase + adv, step_px)
+            else
+                rem_gap = step_px - phase
+                adv = min(rem_gap, seg_px - pos)
+                pos += adv
+                phase = mod(phase + adv, step_px)
+            end
+        end
     end
 
+    isempty(out_x) && return nothing
     flags = Cint(ImPlot.ImPlotLineFlags_Segments) | extra_flags
     spec = ImPlot.ImPlotSpec(;
         LineColor = LineColor,
         LineWeight = LineWeight,
         Flags = flags,
     )
-    ImPlot.PlotLine(label, xs, ys; spec = spec)
+    ImPlot.PlotLine(label, out_x, out_y; spec = spec)
+    return nothing
+end
+
+function _plot_dashed_line!(label::String, x0::Real, y0::Real, x1::Real, y1::Real;
+                            LineColor::CImGui.ImVec4,
+                            LineWeight::Float32 = 1.0f0,
+                            dash_px::Float32 = 8.0f0,
+                            gap_px::Float32 = 5.0f0,
+                            extra_flags::Cint = Cint(0))
+    return _plot_dashed_polyline!(label, (x0, x1), (y0, y1);
+                                  LineColor, LineWeight, dash_px, gap_px, extra_flags)
+end
+
+function _plot_styled_curve!(label::String, xs, ys,
+                             accent::NTuple{4, Float32}, subtype::Symbol)
+    st = curve_style(subtype)
+    if st.style == :scatter
+        spec = curve_implot_spec(accent, subtype)
+        ImPlot.PlotScatter(label, xs, ys; spec)
+    elseif st.style == :dashed || st.style == :dotted
+        col = curve_color(accent, subtype)
+        _plot_dashed_polyline!(label, xs, ys;
+                               LineColor = col,
+                               LineWeight = st.width,
+                               dash_px = st.dash_px,
+                               gap_px = st.gap_px)
+    else
+        spec = curve_implot_spec(accent, subtype)
+        ImPlot.PlotLine(label, xs, ys; spec)
+    end
     return nothing
 end
 
@@ -86,57 +137,30 @@ function render_plot!(state::AppState)
             c = ds.color
 
             if state.show_raw && !isempty(ds.raw_strain)
-                spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.35f0),
-                    LineWeight = 1.0f0,
-                )
-                ImPlot.PlotLine("$(ds.name) (Raw)", ds.raw_strain, ds.raw_stress; spec)
+                _plot_styled_curve!("$(ds.name) (Raw)", ds.raw_strain, ds.raw_stress, c, :raw)
             end
 
             if state.show_engineering && !ds.is_true_stress && !isempty(ds.base_strain)
-                spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.55f0),
-                    LineWeight = 1.0f0,
-                )
-                ImPlot.PlotLine("$(ds.name) (Eng)", ds.base_strain, ds.base_stress; spec)
+                _plot_styled_curve!("$(ds.name) (Eng)", ds.base_strain, ds.base_stress, c, :engineering)
             end
 
             if state.show_true_stress && !isempty(ds.true_strain)
-                spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
-                    LineWeight = 1.0f0,
-                )
-                ImPlot.PlotLine("$(ds.name) (True)", ds.true_strain, ds.true_stress; spec)
+                _plot_styled_curve!("$(ds.name) (True)", ds.true_strain, ds.true_stress, c, :true_stress)
             end
 
             if state.show_hardening_points && !isempty(ds.hard_strain)
-                spec = ImPlot.ImPlotSpec(;
-                    Marker = ImPlot.ImPlotMarker_Cross,
-                    MarkerSize = 3.0f0,
-                    MarkerLineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
-                    LineWeight = 1.0f0,
-                )
-                ImPlot.PlotScatter("$(ds.name) (Hardening Pts)", ds.hard_strain, ds.hard_stress; spec)
+                _plot_styled_curve!("$(ds.name) (Hardening Pts)", ds.hard_strain, ds.hard_stress, c, :hardening_points)
             end
 
             if state.show_hardening_fit && ds.hardening_fitter !== nothing && ds.max_plastic_strain > 0
                 epi = collect(LinRange(0.0, ds.max_plastic_strain, state.plot_density))
                 ssi = collect(Float64, ds.hardening_fitter.(epi))
-                spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 1.0f0),
-                    LineWeight = 2.0f0,
-                )
-                ImPlot.PlotLine("$(ds.name) (Fit)", epi, ssi; spec)
+                _plot_styled_curve!("$(ds.name) (Fit)", epi, ssi, c, :hardening_fit)
             end
 
             if state.show_true_stress_fit && ds.hardening_fitter !== nothing && ds.e_modulus > 0 && ds.max_plastic_strain > 0
                 et, sf = reconstructed_true_stress_curve(ds, state.plot_density)
-                spec = ImPlot.ImPlotSpec(;
-                    LineColor = CImGui.ImVec4(c[1], c[2], c[3], 0.9f0),
-                    LineWeight = 2.0f0,
-                )
-                ImPlot.PlotLine("$(ds.name) (True Fit)", et, sf; spec)
+                _plot_styled_curve!("$(ds.name) (True Fit)", et, sf, c, :true_stress_fit)
             end
         end
 
@@ -147,15 +171,11 @@ function render_plot!(state::AppState)
                 E = active_ds.e_modulus
                 smax = maximum(active_ds.true_stress)
                 tmax = min(last(active_ds.true_strain), smax / E)
-                _plot_dashed_line!("E Modulus", 0.0, 0.0, tmax, E * tmax;
-                                   LineColor = CImGui.ImVec4(ac[1], ac[2], ac[3], 0.85f0),
-                                   LineWeight = 1.5f0)
+                _plot_styled_curve!("E Modulus", (0.0, tmax), (0.0, E * tmax), ac, :modulus_line)
 
                 if state.show_offset_line
                     off = active_ds.hardening_offset
-                    _plot_dashed_line!("Offset", off, 0.0, tmax + off, E * tmax;
-                                       LineColor = CImGui.ImVec4(ac[1], ac[2], ac[3], 0.45f0),
-                                       LineWeight = 1.0f0)
+                    _plot_styled_curve!("Offset", (off, tmax + off), (0.0, E * tmax), ac, :offset_line)
                 end
             end
 

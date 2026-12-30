@@ -649,4 +649,38 @@ end
     @test !SS.set_hardening_param!(ds, 1, 100.0)
 end
 
+@testset "Curve Family Styling & Accent Derivation" begin
+    accent = SS.CURVE_PALETTE[1] # Blue
+
+    # Identity derivation preserves RGB
+    c_id = SS.derive_accent_color(accent)
+    @test c_id.x ≈ accent[1] atol=1e-5
+    @test c_id.y ≈ accent[2] atol=1e-5
+    @test c_id.z ≈ accent[3] atol=1e-5
+    @test c_id.w ≈ accent[4] atol=1e-5
+
+    # Lighter and darker shifts move luminance in the expected direction
+    c_light = SS.derive_accent_color(accent; lightness_shift = 0.2)
+    c_dark = SS.derive_accent_color(accent; lightness_shift = -0.2)
+    @test (c_light.x + c_light.y + c_light.z) > (c_id.x + c_id.y + c_id.z)
+    @test (c_dark.x + c_dark.y + c_dark.z) < (c_id.x + c_id.y + c_id.z)
+
+    # Small hue shift changes RGB while keeping all channels valid in [0, 1]
+    c_hue = SS.derive_accent_color(accent; hue_shift = 15.0)
+    @test (c_hue.x != c_id.x || c_hue.y != c_id.y || c_hue.z != c_id.z)
+    @test 0.0f0 <= c_hue.x <= 1.0f0 && 0.0f0 <= c_hue.y <= 1.0f0 && 0.0f0 <= c_hue.z <= 1.0f0
+
+    # All curve subtypes are registered and produce distinct colors/styles
+    subtypes = (:raw, :engineering, :true_stress, :hardening_points,
+                :hardening_fit, :true_stress_fit, :modulus_line, :offset_line)
+    for sub in subtypes
+        @test haskey(SS.CURVE_FAMILY_STYLES, sub)
+        col = SS.curve_color(accent, sub)
+        @test 0.0f0 <= col.x <= 1.0f0 && 0.0f0 <= col.y <= 1.0f0 && 0.0f0 <= col.z <= 1.0f0 && 0.0f0 <= col.w <= 1.0f0
+    end
+    @test SS.curve_color(accent, :hardening_fit) != SS.curve_color(accent, :true_stress_fit)
+    @test SS.curve_color(accent, :raw) != SS.curve_color(accent, :true_stress)
+end
+
+
         
