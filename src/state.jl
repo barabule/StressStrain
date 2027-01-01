@@ -138,15 +138,15 @@ Base.@kwdef mutable struct AppState
     global_status_text::String = ""
 
     # Plot Visibility Toggles
-    show_raw::Bool = true
-    show_engineering::Bool = true
+    show_raw::Bool = false
+    show_engineering::Bool = false
     show_true_stress::Bool = true
     show_hardening_points::Bool = true
     show_hardening_fit::Bool = true
-    show_true_stress_fit::Bool = true
+    show_true_stress_fit::Bool = false
     show_modulus_line::Bool = true
-    show_offset_line::Bool = true
-    show_drag_lines::Bool = true
+    show_offset_line::Bool = false
+    show_drag_lines::Bool = false
     show_toein::Bool = false
     plot_density::Int = 500
 
