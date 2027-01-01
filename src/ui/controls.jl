@@ -342,17 +342,19 @@ function render_right_panel!(state::AppState)
             end
         end
 
-        er_max = isempty(ds.true_strain) ? 0.1f0 : Cfloat(max(last(ds.true_strain) * 0.5, 1e-3))
-        er_ref = Ref{Cfloat}(Cfloat(ds.max_elastic_range))
-        if CImGui.SliderFloat("Elastic Range", er_ref, 1f-5, er_max, "%.5f")
-            ds.max_elastic_range = Float64(er_ref[])
-            ds.dirty_modulus = true
-        end
+        _with_textbox_width() do
+            er_max = isempty(ds.true_strain) ? 0.1f0 : Cfloat(max(last(ds.true_strain) * 0.5, 1e-3))
+            er_ref = Ref{Cfloat}(Cfloat(ds.max_elastic_range))
+            if CImGui.SliderFloat("Elastic Range", er_ref, 1f-5, er_max, "%.5f")
+                ds.max_elastic_range = Float64(er_ref[])
+                ds.dirty_modulus = true
+            end
 
-        off_ref = Ref{Cfloat}(Cfloat(ds.hardening_offset))
-        if CImGui.SliderFloat("Plastic Offset", off_ref, 0.0f0, 0.05f0, "%.5f")
-            ds.hardening_offset = Float64(off_ref[])
-            ds.dirty_hardening_portion = true
+            off_ref = Ref{Cfloat}(Cfloat(ds.hardening_offset))
+            if CImGui.SliderFloat("Plastic Offset", off_ref, 0.0f0, 0.05f0, "%.5f")
+                ds.hardening_offset = Float64(off_ref[])
+                ds.dirty_hardening_portion = true
+            end
         end
     end
 
