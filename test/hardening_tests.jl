@@ -387,6 +387,30 @@ end
     @test occursin("     220.0", txt89)
     @test occursin("*DEFINE_TABLE_2D", txt89)
     @test occursin("301", txt89) && occursin("302", txt89)
+    # Verify LCSS is in Card 2 field 3 (columns 21:30) for MAT_089 (both vp=true and vp=false)
+    lines89 = split(txt89, '\n')
+    lcss_hdr_idx = findfirst(l -> occursin("lcss", l), lines89)
+    @test lcss_hdr_idx !== nothing
+    @test strip(lines89[lcss_hdr_idx + 1][21:30]) == "300"
+    card89_novp = SS.ExportCardModalState(;
+        solver = "LS-DYNA",
+        model = "MAT_089",
+        title = "Polymer_NoVP",
+        density = 1.2,
+        mid = 89,
+        cid_offset = 350,
+        viscoplastic = false,
+    )
+    txt89_novp = read(SS.export_material_card(st, card89_novp; folder = tmpdir, density = 10), String)
+    lines89_novp = split(txt89_novp, '\n')
+    lcss_hdr_novp = findfirst(l -> occursin("lcss", l), lines89_novp)
+    @test lcss_hdr_novp !== nothing
+    @test strip(lines89_novp[lcss_hdr_novp + 1][21:30]) == "350"
+    # Verify LCSS is in Card 2 field 3 (columns 21:30) for MAT_024
+    lines24 = split(txt2, '\n')
+    lcss_hdr_24 = findfirst(l -> occursin("lcss", l), lines24)
+    @test lcss_hdr_24 !== nothing
+    @test strip(lines24[lcss_hdr_24 + 1][21:30]) == "200"
     # Both curves in MAT_089 should end at the same overlapping true strain
     et_end1 = d1.max_plastic_strain + Float64(d1.hardening_fitter(d1.max_plastic_strain)) / d1.e_modulus
     @test count(string(round(et_end1; sigdigits = 8)), txt89) == 2

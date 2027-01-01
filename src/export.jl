@@ -281,22 +281,20 @@ function export_material_card(::Val{Symbol("LS-DYNA")}, ::Val{:MAT_089},
         println(io, "*KEYWORD")
         println(io, "*MAT_PLASTICITY_POLYMER_TITLE")
         println(io, card.title)
-        println(io, "\$#     mid        ro         e        pr      fail      tdel         c         p")
+        println(io, "\$#     mid        ro         e        pr      fail      tdel")
         println(io, _fmt_dyna_int(card.mid),
                     _fmt_dyna_float(ro),
                     _fmt_dyna_float(e_mod),
                     _fmt_dyna_float(card.poisson),
                     _fmt_dyna_float(0.0),
-                    _fmt_dyna_float(0.0),
-                    _fmt_dyna_float(0.0),
                     _fmt_dyna_float(0.0))
-        println(io, "\$#    lcss      lcsr        vp      beta     eflag")
+        println(io, "\$#       c         p      lcss      lcsr        vp")
         vp_val = card.viscoplastic ? 1.0 : 0.0
-        println(io, _fmt_dyna_int(card.cid_offset),
-                    _fmt_dyna_int(0),
-                    _fmt_dyna_float(vp_val),
+        println(io, _fmt_dyna_float(0.0),
                     _fmt_dyna_float(0.0),
-                    _fmt_dyna_float(0.0))
+                    _fmt_dyna_int(card.cid_offset),
+                    _fmt_dyna_int(0),
+                    _fmt_dyna_float(vp_val))
 
         _write_lsdyna_curves_or_table(io, valid, card, scales, density) do ds, n, sc
             et_d, sf_d = reconstructed_true_stress_curve(ds, max(n, 200))
