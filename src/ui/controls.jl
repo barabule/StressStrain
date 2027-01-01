@@ -119,6 +119,19 @@ function _render_accent_palette_popup!(ds::CurveDataset, popup_id::String)
                 CImGui.SameLine()
             end
         end
+        if CImGui.Button("...", CImGui.ImVec2(22, 22))
+            CImGui.OpenPopup("custom_color_picker")
+        end
+        if CImGui.IsItemHovered()
+            CImGui.SetTooltip("Custom color...")
+        end
+        if CImGui.BeginPopup("custom_color_picker")
+            col_arr = Float32[ds.color[1], ds.color[2], ds.color[3], ds.color[4]]
+            if CImGui.ColorPicker4("##accent_picker", col_arr, CImGui.ImGuiColorEditFlags_AlphaBar)
+                ds.color = (col_arr[1], col_arr[2], col_arr[3], col_arr[4])
+            end
+            CImGui.EndPopup()
+        end
         CImGui.EndPopup()
     end
     return nothing
