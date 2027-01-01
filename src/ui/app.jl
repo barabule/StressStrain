@@ -221,8 +221,8 @@ function render_plot!(state::AppState)
 
                 y_span = lims.Y.Max - lims.Y.Min
                 y_toe = lims.Y.Min + 0.94 * y_span
-                y_el  = lims.Y.Min + 0.87 * y_span
-                y_cut = lims.Y.Min + 0.92 * y_span
+                y_el  = lims.Y.Min + 0.92 * y_span
+                y_cut = y_el
 
                 if state.show_toein
                     ImPlot.PlotText("Toe-in", active_ds.toein, y_toe, CImGui.ImVec2(28, 0),
