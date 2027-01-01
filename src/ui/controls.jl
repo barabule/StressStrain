@@ -423,20 +423,31 @@ function render_right_panel!(state::AppState)
         end
     end
 
-    if CImGui.CollapsingHeader("Export")
-        ed_ref = Ref{Cint}(state.export_density)
-        _with_textbox_width() do
-            if CImGui.InputInt("Points", ed_ref)
-                state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
-            end
-        end
+    avail_y = CImGui.GetContentRegionAvail().y
+    spacing_y = CImGui.GetFrameHeightWithSpacing() - CImGui.GetFrameHeight()
+    footer_h = CImGui.GetFrameHeightWithSpacing() + spacing_y
+    if !isempty(_EXPORT_STATUS[])
+        wrap_w = max(50.0f0, CImGui.GetContentRegionAvail().x)
+        txt_sz = CImGui.CalcTextSize(_EXPORT_STATUS[], C_NULL, false, wrap_w)
+        footer_h += txt_sz.y + spacing_y
+    end
+    if avail_y > footer_h
+        CImGui.Dummy(CImGui.ImVec2(0.0f0, avail_y - footer_h))
+    end
 
-        if CImGui.Button("Export to")
-            state.export_card_modal = ExportCardModalState(; title = state.material_name)
-        end
-        if !isempty(_EXPORT_STATUS[])
-            CImGui.TextWrapped(_EXPORT_STATUS[])
-        end
+    CImGui.Separator()
+    btn_label = "Export to"
+    pad_x = unsafe_load(CImGui.GetStyle()).FramePadding.x
+    btn_w = CImGui.CalcTextSize(btn_label).x + 2.0f0 * pad_x
+    avail_w = CImGui.GetContentRegionAvail().x
+    if avail_w > btn_w
+        CImGui.SetCursorPosX(CImGui.GetCursorPosX() + 0.5f0 * (avail_w - btn_w))
+    end
+    if CImGui.Button(btn_label)
+        state.export_card_modal = ExportCardModalState(; title = state.material_name)
+    end
+    if !isempty(_EXPORT_STATUS[])
+        CImGui.TextWrapped(_EXPORT_STATUS[])
     end
     return nothing
 end
@@ -642,6 +653,11 @@ function render_export_card_modal!(state::AppState)
 
         CImGui.Separator()
         _render_solver_model_options!(card, Val(Symbol(card.solver)), Val(Symbol(card.model)), n_visible)
+
+        ed_ref = Ref{Cint}(state.export_density)
+        if CImGui.SliderInt("Exported Points", ed_ref, 2, 10_000)
+            state.export_density = clamp(Int(ed_ref[]), 2, 10_000)
+        end
 
         CImGui.Separator()
         if CImGui.Button("Export")
