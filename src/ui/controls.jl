@@ -11,18 +11,6 @@ const FIT_OPTIONS = [
     ("Bilinear", Bilinear),
 ]
 
-const RESAMPLE_OPTIONS = [
-    ("Linear", LinearInterpolation),
-    ("Hollomon", Hollomon),
-    ("CSplines", CubicSpline),
-    ("BSpline", BSplineApprox),
-    ("Quadratic", QuadraticSpline),
-    ("Akima", AkimaInterpolation),
-    ("Moving Average", moving_average),
-    ("Reg Smooth", RegularizationSmooth),
-    ("RambergOsgoodAlt", RamberOsgoodAlternativeReparametrized),
-]
-
 function _input_text_string(label::String, str::String; buf_size::Int = 256)
     buf = Vector{UInt8}(undef, buf_size)
     fill!(buf, 0x00)
@@ -329,56 +317,6 @@ end
 function render_right_panel!(state::AppState)
     ds = active_dataset(state)
     ds === nothing && return nothing
-
-    if CImGui.CollapsingHeader("True Stress & Resampling", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
-        curr_lbl = _option_label(RESAMPLE_OPTIONS, ds.resampler, "Linear")
-        if CImGui.BeginCombo("Resampler", curr_lbl)
-            for (lbl, fn) in RESAMPLE_OPTIONS
-                is_sel = (ds.resampler == fn)
-                if CImGui.Selectable(lbl, is_sel)
-                    ds.resampler = fn
-                end
-            end
-            CImGui.EndCombo()
-        end
-
-        if ds.resampler == BSplineApprox
-            deg_ref = Ref{Cint}(ds.bspline_degree)
-            if CImGui.SliderInt("BSpline Degree", deg_ref, 3, 10)
-                ds.bspline_degree = Int(deg_ref[])
-                ds.bspline_num_pts = max(ds.bspline_num_pts, ds.bspline_degree + 1)
-            end
-            npt_ref = Ref{Cint}(ds.bspline_num_pts)
-            if CImGui.SliderInt("BSpline Pts", npt_ref, ds.bspline_degree + 1, 100)
-                ds.bspline_num_pts = Int(npt_ref[])
-            end
-        end
-
-        den_ref = Ref{Cint}(ds.resample_density)
-        _with_textbox_width() do
-            if CImGui.InputInt("Resample N", den_ref)
-                ds.resample_density = clamp(Int(den_ref[]), 2, 10_000)
-            end
-        end
-
-        if CImGui.Button("Resample")
-            xr, yr = resample_curve(ds.base_strain, ds.base_stress, ds.resample_density;
-                                    resampler = ds.resampler,
-                                    d = ds.bspline_degree,
-                                    h = ds.bspline_num_pts)
-            ds.base_strain = collect(Float64, xr)
-            ds.base_stress = collect(Float64, yr)
-            ds.dirty_true_stress = true
-        end
-        CImGui.SameLine()
-        if CImGui.Button("Reset Base")
-            ds.base_strain = copy(ds.raw_strain)
-            ds.base_stress = copy(ds.raw_stress)
-            ds.toein = 0.0
-            ds.cutoff = isempty(ds.raw_strain) ? 0.0 : last(ds.raw_strain)
-            ds.dirty_true_stress = true
-        end
-    end
 
     if CImGui.CollapsingHeader("E-Modulus & Offset", CImGui.ImGuiTreeNodeFlags_DefaultOpen)
         fix_ref = Ref{Bool}(ds.is_fixed_modulus)
