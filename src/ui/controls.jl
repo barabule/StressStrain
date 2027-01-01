@@ -1,14 +1,14 @@
 const FIT_OPTIONS = [
+    ("Bilinear", Bilinear),
     ("Swift", Swift),
     ("Voce", Voce),
     ("HockettSherby", HockettSherby),
     ("StoughtonYoon", StoughtonYoon),
     ("Swift+Voce", SwiftVoce),
+    ("I-Spline", ISpline),
     ("Linear", LinearInterpolation),
     ("PCHIP", PCHIPInterpolation),
-    ("I-Spline", ISpline),
     ("BSplineApprox", BSplineApprox),
-    ("Bilinear", Bilinear),
 ]
 
 function _input_text_string(label::String, str::String; buf_size::Int = 256)
