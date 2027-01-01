@@ -250,7 +250,6 @@ Run incremental recomputation and draw one frame of the main CImGui window.
 """
 function render_frame!(state::AppState)
     update_dirty!(state)
-    render_menu_bar!(state)
 
     viewport = unsafe_load(CImGui.GetMainViewport())
     CImGui.SetNextWindowPos(viewport.WorkPos)

@@ -34,53 +34,6 @@ const _VIEW_TOGGLES = (
     ("Toe-in Line", :show_toein),
 )
 
-function render_menu_bar!(state::AppState)
-    if CImGui.BeginMainMenuBar()
-        if CImGui.BeginMenu("File")
-            if CImGui.MenuItem("Load File...")
-                path = NativeFileDialog.pick_file(; filterlist = "csv,txt,dat")
-                _force_c_locale!()
-                !isempty(path) && open_import_modal!(state, path)
-            end
-            if CImGui.MenuItem("Export All Curves")
-                for ds in state.datasets
-                    export_dataset_csv(ds, state.export_folder, state.export_density, state.export_delim;
-                                       export_true = state.export_true_stress,
-                                       export_hardening = state.export_hardening)
-                end
-            end
-            CImGui.EndMenu()
-        end
-        if CImGui.BeginMenu("View")
-            for (lbl, fld) in _VIEW_TOGGLES
-                val_ref = Ref{Bool}(getfield(state, fld))
-                if CImGui.MenuItem(lbl, "", val_ref)
-                    setfield!(state, fld, val_ref[])
-                end
-            end
-            CImGui.EndMenu()
-        end
-        if CImGui.BeginMenu("Fitting")
-            for (lbl, fld) in (
-                ("Joint Multi-Rate Mode", :joint_fit_mode),
-                ("Enforce Monotonicity", :enforce_monotonicity),
-                ("Enforce Non-Crossing", :enforce_non_crossing),
-            )
-                val_ref = Ref{Bool}(getfield(state, fld))
-                if CImGui.MenuItem(lbl, "", val_ref)
-                    setfield!(state, fld, val_ref[])
-                    for ds in state.datasets
-                        ds.dirty_fit = true
-                    end
-                end
-            end
-            CImGui.EndMenu()
-        end
-        CImGui.EndMainMenuBar()
-    end
-    return nothing
-end
-
 const _EXPORT_STATUS = Ref("")
 
 function _render_accent_palette_popup!(ds::CurveDataset, popup_id::String)
